@@ -2487,6 +2487,23 @@ function fitFlow(W, H) {
   root.setProperty("--fh", lo + "px"); renderFlow();
   return Math.min(z, W / tb().offsetWidth, H / tb().offsetHeight);
 }
+/* 2026-11-27 ユーザー：人の流れを1か月で印刷すると、2けたの人数（10・13 など）が「1‥」と切れて読めない。
+   印刷の写しを作る前に、升に入りきらない数字だけ、左右の余白をなくし、字を少しずつ小さくして升に収める（… にしない）。 */
+function shrinkFlowCells(t) {
+  if (!t) return;
+  // 画面でぎりぎり入っても、印刷で拡大したときの端数で「…」になるので、升の幅より 4px 控えて収める
+  const textW = td => { const r = document.createRange(); r.selectNodeContents(td); return r.getBoundingClientRect().width; };
+  t.querySelectorAll("td").forEach(td => {
+    if (!td.textContent.trim()) return;
+    const avail = td.clientWidth - 4;
+    if (td.scrollWidth <= td.clientWidth && textW(td) <= avail - 4) return;   // 余白（左右 2px）を除いても十分に入る
+    td.style.paddingLeft = td.style.paddingRight = "0";
+    td.style.textOverflow = "clip";
+    td.style.letterSpacing = "-0.04em";
+    let f = parseFloat(getComputedStyle(td).fontSize) || 12;
+    while ((td.scrollWidth > td.clientWidth || textW(td) > avail) && f > 6) { f -= 0.5; td.style.fontSize = f + "px"; }
+  });
+}
 // 期間を nx ページに分ける。期間がちょうど nか月で nx で割り切れるなら月の切れ目で、そうでなければ日数で等分
 function dayChunks(from, end, nx) {
   const total = dayDiff(from, end) + 1;
@@ -2628,6 +2645,7 @@ function preparePrint() {
         el.querySelectorAll(".addsite, .lane.donerow").forEach(x => x.remove());
       } else {
         z = fitFlow(W, H);
+        shrinkFlowCells($("flow").querySelector("table"));
         el = $("flow").querySelector("table").cloneNode(true);
       }
       // 写しにはそのページの幅・高さ・倍率を持たせる（:root の値はページごとに変わるため）

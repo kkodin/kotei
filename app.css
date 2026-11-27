@@ -355,6 +355,7 @@ header .zoom #bZoom { min-width: 3.6em; }
   .hrow, .corner, .sname, .llab, table.fl thead th, table.fl th.nm, table.fl tr.sec th, #list th { position: static !important; }
   #printPages .addsite, #printPages .corner .fold { display: none !important; }
   .site, table.fl tr, #list tr { break-inside: avoid; page-break-inside: avoid; }
+  table.fl td { text-overflow: clip; }   /* 2026-11-27 印刷では人数を「1‥」にしない */
   .bar.sel .stripe { outline: none; }
   .bar.sel .h { border: none; }
 }
