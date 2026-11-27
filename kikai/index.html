@@ -12,11 +12,11 @@
 <meta name="theme-color" content="#1f4e79">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自社機械">
-<link rel="stylesheet" href="app.css?v=Vr001 11/19 21:29">
+<link rel="stylesheet" href="app.css?v=Vr001 11/27 18:56">
 </head>
 <body>
 <header>
-  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/19 21:29</small></h1>
+  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/27 18:56</small></h1>
   <!-- 左上のタイトルを押すと、アプリを切り替えるプルダウン（2026-11-17 ユーザー。common/appmenu.js。帯の移動ボタンはやめた） -->
 
   <nav id="tabs">
@@ -55,6 +55,7 @@
   <label class="ck chartOnly"><input type="checkbox" id="vIdle"> 遊びを色で</label>
   <label class="chartOnly">現場を目立たせる <select id="vFocus"><option value="">―</option></select></label>
   <span class="sp"></span>
+  <span id="wishN" class="chartOnly" title="押すと 集計 →「使いたい」の一覧"></span>
   <span id="warn"></span>
 </div>
 
@@ -172,15 +173,38 @@
   </form>
 </dialog>
 
+<!-- 使いたい（申し入れ）の小窓（2026-11-27） -->
+<dialog id="dWish">
+  <form method="dialog" autocomplete="off">
+    <div class="dhead">
+      <h3 tabindex="-1" autofocus>💬 この機械を使いたい（申し入れ）</h3>
+      <button type="button" class="sub" id="wCancel">やめる</button>
+      <button type="button" id="wSave">申し入れる</button>
+    </div>
+    <div class="dbody">
+    <p id="wNow" class="wnow"></p>
+    <div class="grid">
+      <label>使いたい日</label><span><input type="date" id="wFrom"> 〜 <input type="date" id="wTo"></span>
+      <label>使いたい現場</label><input id="wSite" list="realList" placeholder="現場名">
+      <label>申し入れる人</label><input id="wWho" size="10">
+      <label>ひとこと</label><textarea id="wMsg" rows="3" placeholder="例：12/10〜12 の 3日だけ使いたいです。立坑の中で 0.45 が入らないため"></textarea>
+    </div>
+    <p class="note">線の上に 💬 の印が付き、予約している現場の人が吹き出しで返事を書けます。譲る・断るを押せるのは、その予約を入れた人・北澤・小林茂雄・田村・小林淳。</p>
+    <div id="wWarn" class="warnText"></div>
+    </div>
+  </form>
+</dialog>
+<div id="wbub" hidden></div>
+
 <div id="ctx" hidden></div>
 <div id="tip" hidden></div>
 <div id="toast" hidden></div>
 
 <script src="lib/msal-browser.min.js"></script>
-<script src="config.js?v=Vr001 11/19 21:29"></script>
-<script src="app.js?v=Vr001 11/19 21:29"></script>
-<script src="excel.js?v=Vr001 11/19 21:29"></script>
-<script src="bill.js?v=Vr001 11/19 21:29"></script>
+<script src="config.js?v=Vr001 11/27 18:56"></script>
+<script src="app.js?v=Vr001 11/27 18:56"></script>
+<script src="excel.js?v=Vr001 11/27 18:56"></script>
+<script src="bill.js?v=Vr001 11/27 18:56"></script>
 <script src="../common/appmenu.js"></script>
 </body>
 </html>

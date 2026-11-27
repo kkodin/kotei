@@ -73,7 +73,7 @@ const PALETTE = ["#3d7cc9", "#3f9a45", "#ef7d1a", "#d6457a", "#16a3a3", "#8d6e63
 const emptyData = () => ({ 形式: "自社機械稼働表", 版: 1, 機械: [], 現場: [
   { 名前: "機材センター", 種類: "置場", 色: KIND_COLOR.置場, コード: "", 完了: false },
   { 名前: "故障又は修理中", 種類: "整備", 色: KIND_COLOR.整備, コード: "", 完了: false },
-  { 名前: "特定自主検査", 種類: "整備", 色: KIND_COLOR.整備, コード: "", 完了: false }], 予約: [] });
+  { 名前: "特定自主検査", 種類: "整備", 色: KIND_COLOR.整備, コード: "", 完了: false }], 予約: [], 使いたい: [] });
 
 /* 同じ現場の別の名前をそろえる（2026-11-13 ユーザー：阿久和南 と 阿久和南道路改良 は同じ現場。阿久和南道路改良 に統一）。読むたびに直す */
 const SITE_MERGE = { "阿久和南": "阿久和南道路改良" };
@@ -88,8 +88,9 @@ function mergeSites(d) {
 }
 function normalize(d) {
   if (!d || d.形式 !== "自社機械稼働表") throw new Error("自社機械稼働表のデータではありません");
-  d.機械 = d.機械 || []; d.現場 = d.現場 || []; d.予約 = d.予約 || [];
+  d.機械 = d.機械 || []; d.現場 = d.現場 || []; d.予約 = d.予約 || []; d.使いたい = d.使いたい || [];
   mergeSites(d);
+  d.使いたい.forEach(w => { w.やり取り = w.やり取り || []; w.もと = w.もと || []; w.状態 = w.状態 || "相談中"; });
   d.予約.forEach(r => { r.休み = r.休み || []; r.出勤 = r.出勤 || []; r.未使用 = r.未使用 || []; r.状態 = r.状態 || "確定"; });
   d.現場.forEach(s => { if (s.種類 === "修理" || s.種類 === "検査") { s.種類 = "整備"; s.色 = KIND_COLOR.整備; } });   // 2026-10-31 まとめて整備に
   return d;
@@ -181,10 +182,10 @@ function commit(fn, opt = {}) {
 }
 /* to の中身に戻す関数（from と to で違う所だけ） */
 function patchTo(to, from) {
-  const keys = { 機械: x => x.id, 予約: x => x.id, 現場: x => x.名前 };
+  const keys = { 機械: x => x.id, 予約: x => x.id, 現場: x => x.名前, 使いたい: x => x.id };
   const ops = [];
   Object.keys(keys).forEach(c => {
-    const k = keys[c], A = new Map(from[c].map(x => [k(x), JSON.stringify(x)])), B = new Map(to[c].map(x => [k(x), x]));
+    const k = keys[c], A = new Map((from[c] || []).map(x => [k(x), JSON.stringify(x)])), B = new Map((to[c] || []).map(x => [k(x), x]));
     B.forEach((x, id) => { if (A.get(id) !== JSON.stringify(x)) ops.push({ c, id, x: JSON.parse(JSON.stringify(x)) }); });
     A.forEach((_, id) => { if (!B.has(id)) ops.push({ c, id, del: true }); });
   });
@@ -194,6 +195,7 @@ function patchTo(to, from) {
   new Set([...Object.keys(OA), ...Object.keys(OB)]).forEach(k => { if (OA[k] !== OB[k]) otOps.push([k, OB[k]]); });
   return d => {
     ops.forEach(o => {
+      d[o.c] = d[o.c] || [];
       const i = d[o.c].findIndex(x => keys[o.c](x) === o.id);
       if (o.del) { if (i >= 0) d[o.c].splice(i, 1); }
       else if (i >= 0) d[o.c][i] = JSON.parse(JSON.stringify(o.x)); else d[o.c].push(JSON.parse(JSON.stringify(o.x)));
@@ -522,6 +524,9 @@ function renderChart() {
   const bad = conflictSet(inRange);
   const byLane = {};
   inRange.forEach(r => (byLane[r.機械 + "|" + r.区分] ||= []).push(r));
+  const wishByLane = {};
+  D.使いたい.filter(w => w.開始 <= to && w.終了 >= from).sort((a, b) => a.開始 < b.開始 ? -1 : 1)
+    .forEach(w => (wishByLane[w.機械 + "|" + w.区分] ||= []).push(w));
 
   const h = [];
   /* 見出し：月・日・曜 */
@@ -540,17 +545,21 @@ function renderChart() {
   const nIn = {}, badIn = {};
   ms.forEach(m => { const c = catOf(m); nIn[c] = (nIn[c] || 0) + 1; });
   inRange.forEach(r => { if (bad.has(r.id)) { const m = D.機械.find(x => x.id === r.機械); if (m) badIn[catOf(m)] = true; } });
+  const wishIn = {};   // たたんだ分類にも、相談中の「使いたい」の数を出す
+  Object.values(wishByLane).flat().forEach(w => { if (w.状態 !== "相談中") return; const m = machine(w.機械); if (m) wishIn[catOf(m)] = (wishIn[catOf(m)] || 0) + 1; });
   let lastCat = null;
   ms.forEach(m => {
     const cat = catOf(m), shut = canFold && fold[cat];
     if (!S.cat && cat !== lastCat) {
       h.push(`<div class="grp${shut ? " shut" : ""}" data-cat="${esc(cat)}"><div class="gh"${canFold ? ` title="${shut ? "押すと開きます" : "押すとたたみます"}"` : ""}>` +
         `${canFold ? `<span class="tw">${shut ? "▶" : "▼"}</span>` : ""}${esc(cat)}` +
-        `${shut ? `<span class="gn">${nIn[cat]}台${badIn[cat] ? `<span class="gw">⚠ 二重の予約</span>` : ""}</span>` : ""}</div></div>`);
+        `${shut ? `<span class="gn">${nIn[cat]}台${badIn[cat] ? `<span class="gw">⚠ 二重の予約</span>` : ""}${wishIn[cat] ? `<span class="gwish">💬 使いたい ${wishIn[cat]}件</span>` : ""}</span>` : ""}</div></div>`);
       lastCat = cat;
     }
     if (shut) return;
-    const lanes = ["昼", "夜"].map(k => { const list = byLane[m.id + "|" + k] || []; return { k, list, ...laneRows(list) }; });
+    /* 使いたい（申し入れ）のある行は、上に吹き出しの印の分だけ高くする（WO） */
+    const lanes = ["昼", "夜"].map(k => { const list = byLane[m.id + "|" + k] || [], ws = wishByLane[m.id + "|" + k] || [];
+      return { k, list, ws, off: ws.length ? WO() : 0, ...laneRows(list) }; });
     /* 稼働率（表示の期間の平日のうち、どちらかの区分で現場にいる日） */
     let wd = 0, used = 0; const idle = [];
     const mine = lanes[0].list.concat(lanes[1].list);
@@ -566,21 +575,22 @@ function renderChart() {
       <div class="mname" title="${esc(mLabel(m) + (m.メモ ? "\n" + m.メモ : "") + "\n稼働 " + used + "日／平日 " + wd + "日")}">
         <b>${esc(m.名前)}</b>${(m.台数 || 1) > 1 ? `<span class="cnt">在庫 ${m.台数}台</span>` : ""}<span class="sp2">${esc(m.規格 || "")}${m.メモ ? "　" + esc(m.メモ) : ""}</span>
         <span class="rate${rate < 50 ? " low" : ""}"><i><s style="width:${rate}%"></s></i>${rate}%</span></div>
-      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : ""}" style="height:${l.n * rh}px">${l.k}</div>`).join("")}</div>
+      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : ""}" style="height:${l.n * rh + l.off}px;padding-top:${l.off}px">${l.k}</div>`).join("")}</div>
     </div><div class="lanes">`);
     lanes.forEach(l => {
-      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.n * rh}px">`);
+      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.n * rh + l.off}px">`);
       if (l.k === "昼" && S.idle) {
         /* 遊んでいる平日（続いた日はまとめて1つ） */
         const set = new Set(idle);
         for (let i = 0; i < N; i++) {
           if (!set.has(days[i])) continue;
           let e = i; while (e + 1 < N && set.has(days[e + 1])) e++;
-          h.push(`<div class="idle${days[e] < today ? " past" : ""}" style="left:${i * dw}px;width:${(e - i + 1) * dw}px;height:${l.n * rh - 2}px"></div>`);
+          h.push(`<div class="idle${days[e] < today ? " past" : ""}" style="left:${i * dw}px;width:${(e - i + 1) * dw}px;top:${l.off + 1}px;height:${l.n * rh - 2}px"></div>`);
           i = e;
         }
       }
-      l.list.forEach(r => h.push(barHtml(r, from, N, dw, rh, l.at[r.id], bad.has(r.id))));
+      l.list.forEach(r => h.push(barHtml(r, from, N, dw, rh, l.at[r.id], bad.has(r.id), l.off)));
+      l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off)));
       h.push(`</div>`);
     });
     h.push(`</div></div>`);
@@ -588,12 +598,13 @@ function renderChart() {
   el.innerHTML = h.join("");
   el.style.width = `calc(var(--nw) + var(--kw) + ${N * dw}px)`;
   labelFit();
+  showWishCount();
   const nBad = bad.size;
   $("warn").textContent = nBad ? `⚠ 二重の予約（台数を超える予約） ${nBad}本` : "";
   $("warn").title = nBad ? "押すと最初の場所へ" : "";
 }
 
-function barHtml(r, from, N, dw, rh, row, conf) {
+function barHtml(r, from, N, dw, rh, row, conf, off = 0) {
   const s = Math.max(0, dayDiff(from, r.開始)), e = Math.min(N - 1, dayDiff(from, r.終了));
   const st = siteOf(r.現場), color = st.色 || "#8a96a3";
   const gaps = [], g = [];
@@ -616,7 +627,7 @@ function barHtml(r, from, N, dw, rh, row, conf) {
   if (conf) cls.push("conf");
   if (S.sel === r.id) cls.push("sel");
   if (S.focus && r.現場 !== S.focus) cls.push("dim");
-  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2}px;background-color:${color};--c:${color}">` +
+  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2 + off}px;background-color:${color};--c:${color}">` +
     g.join("") + `<span class="lbl">${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${esc(r.現場)}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
 }
 /* 線の字（2026-10-28 ユーザー）
@@ -659,7 +670,7 @@ function labelFit() {
         /* 相手の行：昼の線（いちばん下の段）→ すぐ下の夜の行、夜の線（いちばん上の段）→ すぐ上の昼の行 */
         const k = cells.dataset.k, other = k === "昼" ? cells.nextElementSibling : cells.previousElementSibling;
         const edge = k === "昼" ? parseFloat(top) === tops[tops.length - 1] : parseFloat(top) === tops[0];
-        if (edge && other?.matches?.(".cells") && other.dataset.m === cells.dataset.m) {
+        if (edge && other?.matches?.(".cells") && other.dataset.m === cells.dataset.m && !cells.classList.contains("hw") && !other.classList.contains("hw")) {   // 吹き出しの印がある行には出さない
           const a = o.L, b = o.L + tw + 14;
           const rowsO = [...(rows.get(other) || [])], nearTop = k === "昼" ? Math.min(...rowsO.map(x => x.T), Infinity) : Math.max(...rowsO.map(x => x.T), -Infinity);
           const sameRow = rowsO.filter(x => x.T === nearTop);
@@ -713,6 +724,7 @@ function dayIndexAt(cells, x) {   // 拡大・縮小していても合うよう�
 
 $("chart").addEventListener("pointerdown", e => {
   hideCtx();
+  if (e.target.closest(".wpin")) return;   // 吹き出しの印は下の click で開く
   const cells = e.target.closest(".cells");
   if (!cells || e.button !== 0) return;
   const barEl = e.target.closest(".bar");
@@ -809,7 +821,7 @@ $("chart").addEventListener("touchstart", e => {
   lastTouch = Date.now();
   if (e.touches.length !== 1) { touchCancel(); return; }
   const t = e.touches[0], cells = e.target.closest?.(".cells");
-  if (!cells) { T = null; return; }
+  if (!cells || e.target.closest?.(".wpin")) { T = null; return; }
   hideCtx(); hideTip();
   const b = barOf(e.target), x = t.clientX, y = t.clientY;
   T = { x0: x, y0: y, x, y, cells, b, d0: dayIndexAt(cells, x), mode: null };
@@ -881,7 +893,7 @@ $("chart").addEventListener("touchcancel", touchCancel);
 $("chart").addEventListener("dblclick", e => {
   if ($("dRes").open || Date.now() - lastTouch < 800) return;   // 指のダブルタップは上の touch で済んでいる
   const t = document.elementFromPoint(e.clientX, e.clientY);   // 押している間は #chart に捕まえているので、下の要素を取り直す
-  const cells = t?.closest(".cells"); if (!cells) return;
+  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin")) return;
   const barEl = t.closest(".bar"), r = barEl && D.予約.find(x => x.id === barEl.dataset.id);
   if (r) { openRes(r); return; }
   const k = rangeDays()[dayIndexAt(cells, e.clientX)];
@@ -925,8 +937,10 @@ const hideTip = () => { $("tip").hidden = true; };
 /* 右クリックのメニュー */
 $("chart").addEventListener("contextmenu", e => {
   if (Date.now() - lastTouch < 800) { e.preventDefault(); return; }   // 指の長押し（Android）は上の touch の処理
+  if (e.target.closest(".wpin")) { e.preventDefault(); return; }
   chartMenu(e);
 });
+$("chart").addEventListener("click", e => { const p = e.target.closest(".wpin"); if (p) { e.stopPropagation(); openWish(p.dataset.w, p); } });
 /* 指：選んである線をもう1回タップしたときも、このメニュー（2026-10-28 ユーザー） */
 function chartMenu(e) {
   const cells = e.target.closest(".cells"); if (!cells) return;
@@ -945,6 +959,7 @@ function chartMenu(e) {
     } else items.push([md(k) + " も使う予定にする", ch(x => togglePlan(x, k))]);
     items.push(["使う日をカレンダーで選ぶ…", () => openRes(r)]);
     items.push([r.交渉 ? "特別単価（交渉の結果）を直す…" : "特別単価（交渉の結果）を入れる…", () => openRes(r, {}, true)]);
+    if (siteOf(r.現場).種類 !== "置場") items.push(["💬 この機械を使いたい（申し入れ）…", () => openWishReq(r, k), "w"]);
     const nid = newId("r");
     if (k > r.開始) items.push([md(k) + " から後を別の予約に分ける", () => commit(d => {
       const x = d.予約.find(y => y.id === r.id), y = JSON.parse(JSON.stringify(x));
@@ -971,6 +986,170 @@ function showCtx(x, y, items) {
 }
 const hideCtx = () => { $("ctx").hidden = true; };
 document.addEventListener("pointerdown", e => { if (!e.target.closest("#ctx")) hideCtx(); });
+
+/* ---------- 使いたい（申し入れ）（2026-11-27 ユーザー） ----------
+   予定の入っている機械を、ほかの現場で使いたいとき、線の右クリック（指は選んだ線をもう1回タップ）→「この機械を使いたい（申し入れ）」。
+   D.使いたい：[{ id, 機械, 区分, 開始, 終了, 現場（使いたい現場）, もと:[申し入れたときにいた現場], 人, 状態(相談中/譲る/断る/取り下げ), やり取り:[{人, 時刻, 文}], 作成 }]
+   予約とは別に持つ（Excel から作り直して予約の id が変わっても残る）。Excel には書かない。
+   線の上に、使いたい期間の点線の帯と 💬 の印。印を押すと吹き出し（#wbub）で、やり取り・譲る・断る・取り下げ。
+   譲る＝その期間だけ、その機械・区分の予約を切って、使いたい現場の予約を入れる。
+   譲る・断るを押せる人：その予約を入れた人（予約の「更新」に残っている名前）・北澤・小林茂雄・田村・小林淳（2026-11-27 ユーザー）。取り下げ＝申し入れた人と同じ4人 */
+const WISH_BOSS = ["北澤", "北沢", "小林茂雄", "田村", "小林淳"];
+const WO = () => Math.round(RH() * 0.8);   // 印の分だけ行を高くする
+const nm = s => String(s ?? "").normalize("NFKC").replace(/\s/g, "");
+const nowText = () => new Date().toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const wishColor = w => D.現場.some(s => s.名前 === w.現場) ? siteOf(w.現場).色 : "#7b3fa0";
+const wishRes = (w, d = D) => d.予約.filter(r => r.機械 === w.機械 && r.区分 === w.区分 && r.開始 <= w.終了 && r.終了 >= w.開始 && r.現場 !== w.現場 && siteOf(r.現場).種類 !== "置場");
+const resAuthor = r => { const m = String(r.更新 || "").match(/\d+:\d+:\d+\s+(.+)$/); return m && !/Excel から$/.test(m[1]) ? m[1] : ""; };
+const isBoss = () => DEMO || WISH_BOSS.some(n => nm(me.name).includes(nm(n)));
+const canGive = w => isBoss() || wishRes(w).some(r => resAuthor(r) && nm(resAuthor(r)) === nm(me.name));
+const canDrop = w => isBoss() || nm(w.人) === nm(me.name);
+const wishState = w => w.状態 === "相談中" ? `相談中 ${w.やり取り.length}` : w.状態 === "譲る" ? "✔譲った" : w.状態 === "断る" ? "断った" : "取り下げ";
+function wishHtml(w, from, N, dw, off) {
+  const s = Math.max(0, dayDiff(from, w.開始)), e = Math.min(N - 1, dayDiff(from, w.終了)), c = wishColor(w), fin = w.状態 !== "相談中";
+  const tip = `${w.現場} が使いたい　${md(w.開始)}〜${md(w.終了)}（${w.状態}）\n${w.人}：${w.やり取り[0]?.文 || ""}`;
+  return `<div class="wband${fin ? " fin" : ""}" style="--c:${c};left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${off}px;height:${RH()}px"></div>` +
+    `<div class="wpin${fin ? " fin" : ""}${w.状態 === "譲る" ? " ok" : ""}${WB.id === w.id ? " on" : ""}" data-w="${w.id}" title="${esc(tip)}" style="--c:${c};left:${s * dw + 2}px">💬 ${esc(w.現場)}<span>${wishState(w)}</span></div>`;
+}
+function showWishCount() {
+  const n = (D.使いたい || []).filter(w => w.状態 === "相談中").length;
+  $("wishN").textContent = n ? `💬 使いたい（相談中）${n}件` : "";
+}
+$("wishN").onclick = () => { S.sumBy = "wish"; saveView(); setTab("sum"); };
+
+/* 申し入れの小窓 */
+let wishFor = null;
+function openWishReq(r, k) {
+  hideTip(); hideCtx();
+  wishFor = r;
+  $("wNow").innerHTML = `機械：<b>${esc(mLabel(machine(r.機械)))}</b>（${r.区分}）<br>いまの予約：<b>${esc(r.現場)}</b>　${md(r.開始)}〜${md(r.終了)}`;
+  const a = k && k >= r.開始 && k <= r.終了 ? k : r.開始;
+  $("wFrom").value = a; $("wTo").value = a;
+  $("wSite").value = ""; $("wWho").value = me.name === "試し" ? "" : me.name; $("wMsg").value = ""; $("wWarn").textContent = "";
+  showDialog($("dWish"));
+}
+$("wCancel").onclick = () => $("dWish").close();
+$("wSave").onclick = () => {
+  const a = $("wFrom").value, b = $("wTo").value, site = $("wSite").value.trim(), who = $("wWho").value.trim(), msg = $("wMsg").value.trim();
+  const warn = !a || !b || b < a ? "使いたい日を確かめてください" : !site ? "使いたい現場を入れてください" : site === wishFor.現場 ? "いまの予約と同じ現場です" : !who ? "申し入れる人を入れてください" : "";
+  if (warn) { $("wWarn").textContent = warn; return; }
+  const id = newId("w"), r = wishFor, t = nowText();
+  const w = { id, 機械: r.機械, 区分: r.区分, 開始: a, 終了: b, 現場: site, 人: who, 状態: "相談中", 作成: new Date().toLocaleString("ja-JP"), もと: [],
+    やり取り: [{ 人: who, 時刻: t, 文: msg || "（ひとこと無し）" }] };
+  w.もと = [...new Set(wishRes(w).map(x => x.現場))];
+  $("dWish").close();
+  commit(d => { d.使いたい = d.使いたい || []; d.使いたい.push(JSON.parse(JSON.stringify(w))); });
+  openWish(id);
+};
+
+/* 吹き出し（ダイアログではない。後ろの表も触れる。ハンドルで動かす・閉じるはボタンだけ） */
+const WB = { id: null };
+function openWish(id, pin) {
+  WB.id = id; const b = $("wbub");
+  b.hidden = false; b.dataset.moved = "";
+  renderWish();
+  const p = pin || document.querySelector(`.wpin[data-w="${id}"]`), rc = p?.getBoundingClientRect();
+  const x = rc ? rc.left : (innerWidth - b.offsetWidth) / 2, y = rc ? rc.bottom + 8 : 120;
+  b.style.left = Math.max(6, Math.min(x, innerWidth - b.offsetWidth - 6)) + "px";
+  b.style.top = Math.max(6, Math.min(y, innerHeight - b.offsetHeight - 6)) + "px";
+  document.querySelectorAll(".wpin.on").forEach(x => x.classList.remove("on")); p?.classList.add("on");
+}
+/* 集計の一覧から：その期間を表に出し、分類を開き、吹き出しを開く */
+function showWishOnChart(id) {
+  const w = D.使いたい.find(x => x.id === id); if (!w) return;
+  if (w.開始 > rangeEnd() || w.終了 < S.from) S.from = dayAdd(w.開始, -((dayDow(w.開始) + 6) % 7));
+  const m = machine(w.機械); if (m && S.fold) delete S.fold[catOf(m)];
+  S.cat = ""; S.q = ""; if (m?.使わない) S.unused = true; saveView(); setTab("chart");
+  requestAnimationFrame(() => { const p = document.querySelector(`.wpin[data-w="${id}"]`); if (!p) return;
+    p.scrollIntoView({ block: "center", inline: "center" }); setTimeout(() => openWish(id, p), 50); });
+}
+function closeWish() { WB.id = null; $("wbub").hidden = true; document.querySelectorAll(".wpin.on").forEach(x => x.classList.remove("on")); }
+function renderWish() {
+  if (!WB.id) return;
+  const b = $("wbub"), w = (D.使いたい || []).find(x => x.id === WB.id);
+  if (!w) { closeWish(); return; }
+  const typed = $("wbIn")?.value || "", c = wishColor(w), now = wishRes(w), open = w.状態 === "相談中";
+  b.style.setProperty("--c", c);
+  const who = WISH_BOSS.filter(n => n !== "北沢").join("・");
+  b.innerHTML = `<div class="wbh"><b>💬 ${esc(w.現場)} が使いたい</b><button type="button" class="sub" data-a="x">閉じる</button></div>
+    <div class="wbb">
+      <div class="wreq"><span class="k">機械</span>${esc(mLabel(machine(w.機械)))}（${w.区分}）<br>
+        <span class="k">期間</span>${open ? `<input type="date" id="wbFrom" value="${w.開始}"> 〜 <input type="date" id="wbTo" value="${w.終了}">` : `${md(w.開始)}〜${md(w.終了)}`}<br>
+        <span class="k">${open ? "いま" : "もと"}</span>${open ? (now.length ? now.map(r => `${esc(r.現場)}（${md(r.開始)}〜${md(r.終了)}${resAuthor(r) ? "・" + esc(resAuthor(r)) : ""}）`).join("、") : "（その期間に予約は無い）") : esc(w.もと.join("、") || "―")}<br>
+        <span class="k">状態</span><b>${w.状態}</b>　<span class="note">申し入れ：${esc(w.人)}</span></div>
+      ${w.やり取り.map(x => `<div class="wmsg${nm(x.人) === nm(w.人) ? " me" : ""}"><div class="who">${esc(x.人)}　${esc(x.時刻)}</div>${esc(x.文)}</div>`).join("")}
+    </div>
+    <div class="wbf"><input id="wbIn" placeholder="返事・ひとことを書く" value="${esc(typed)}"><button type="button" data-a="send">送る</button></div>
+    ${open ? `<div class="wbf">
+      <button type="button" data-a="give" ${canGive(w) ? "" : "disabled"} title="譲るを押せる人：その予約を入れた人・${who}">譲る（線を付け替え）</button>
+      <button type="button" class="danger" data-a="ng" ${canGive(w) ? "" : "disabled"} title="断るを押せる人：その予約を入れた人・${who}">断る</button>
+      <button type="button" class="sub" data-a="drop" ${canDrop(w) ? "" : "disabled"} title="取り下げを押せる人：申し入れた人・${who}">取り下げ</button></div>
+      ${canGive(w) ? "" : `<div class="note wbn">譲る・断るを押せるのは、その予約を入れた人と ${who} です</div>`}` : ""}`;
+  const q = a => b.querySelector(`[data-a=${a}]`);
+  const say = (txt, fn) => { const t = nowText(), id = w.id, by = me.name; commit(d => { const x = d.使いたい.find(y => y.id === id); if (!x) return; if (fn) fn(x, d); x.やり取り.push({ 人: by, 時刻: t, 文: txt }); }); };
+  q("x").onclick = closeWish;
+  q("send").onclick = () => { const v = $("wbIn").value.trim(); if (!v) return; $("wbIn").value = ""; say(v); };
+  $("wbIn").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); q("send").click(); } };
+  if (open) {
+    const setSpan = () => { const a = $("wbFrom").value, z = $("wbTo").value; if (!a || !z || z < a) { renderWish(); return; }
+      const id = w.id; commit(d => { const x = d.使いたい.find(y => y.id === id); if (x) { x.開始 = a; x.終了 = z; } }); };
+    $("wbFrom").onchange = setSpan; $("wbTo").onchange = setSpan;
+    q("give").onclick = () => giveWish(w);
+    q("ng").onclick = () => { if (confirm("この申し入れを断ります。よろしいですか？")) say("（断りました）", x => { x.状態 = "断る"; }); };
+    q("drop").onclick = () => { if (confirm("この申し入れを取り下げます。よろしいですか？")) say("（取り下げました）", x => { x.状態 = "取り下げ"; }); };
+  }
+  const rc = b.getBoundingClientRect();   // 中身が増えて下にはみ出したら上へ
+  if (rc.bottom > innerHeight - 6) b.style.top = Math.max(6, innerHeight - 6 - rc.height) + "px";
+}
+/* 譲る：その期間だけ、その機械・区分の予約を切り（前後は残す）、使いたい現場の予約を入れる。id は関数の外で作る（保存をかけ直しても同じ id） */
+function giveWish(w) {
+  const rs = wishRes(w);
+  const msg = `${md(w.開始)}〜${md(w.終了)} の ${mLabel(machine(w.機械))}（${w.区分}）を「${w.現場}」に譲ります。\n` +
+    (rs.length ? `いまの予約（${[...new Set(rs.map(r => r.現場))].join("、")}）はこの期間だけ切ります。` : "その期間に予約はありません。") +
+    `\n\nExcel の予定表にも同じ日が書いてある場合は、Excel も直してください（Excel が優先されます）。`;
+  if (!confirm(msg)) return;
+  const ids = {}; rs.forEach(r => { ids[r.id] = [newId("r"), newId("r")]; });
+  const nid = newId("r"), id = w.id, by = me.name, t = nowText(), base = rs[0];
+  commit(d => {
+    const x = d.使いたい.find(y => y.id === id); if (!x) return;
+    const now = [...new Set(wishRes(x, d).map(r => r.現場))];
+    if (now.length) x.もと = now;
+    wishRes(x, d).forEach(r => {
+      const [ia, ib] = ids[r.id] || [newId("r"), newId("r")], parts = [];
+      if (r.開始 < x.開始) { const p = JSON.parse(JSON.stringify(r)); p.id = ia; p.終了 = dayAdd(x.開始, -1); trimDays(p); stamp(p); parts.push(p); }
+      if (r.終了 > x.終了) { const p = JSON.parse(JSON.stringify(r)); p.id = ib; p.開始 = dayAdd(x.終了, 1); trimDays(p); stamp(p); parts.push(p); }
+      d.予約 = d.予約.filter(y => y.id !== r.id).concat(parts);
+    });
+    ensureSite(d, x.現場);
+    const n = { id: nid, 機械: x.機械, 区分: x.区分, 現場: x.現場, 開始: x.開始, 終了: x.終了, 土: !!base?.土, 日祝: !!base?.日祝,
+      休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `譲ってもらった（もと：${x.もと.join("、")}）` };
+    if (x.開始 === x.終了) { if (isSat(x.開始)) n.土 = true; if (isSunHol(x.開始)) n.日祝 = true; }
+    stamp(n); d.予約.push(n);
+    x.状態 = "譲る"; x.やり取り.push({ 人: by, 時刻: t, 文: `（${md(x.開始)}〜${md(x.終了)} を ${x.現場} に譲りました）` });
+  });
+  toast("譲りました。Excel の予定表にも書いてある日は、Excel も直してください");
+}
+/* 吹き出しをハンドルで動かす（マウス・指。ハンドルが画面の外へ出切らないように） */
+function dragByHandle(box, handleSel, onMove) {
+  box.addEventListener("pointerdown", e => {
+    const h = e.target.closest(handleSel); if (!h || !box.contains(h) || e.target.closest("button,input,select,textarea")) return;
+    const r = box.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
+    if (onMove) onMove(r);
+    e.preventDefault(); h.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      box.style.left = Math.max(60 - r.width, Math.min(innerWidth - 60, r.left + ev.clientX - sx)) + "px";
+      box.style.top = Math.max(0, Math.min(innerHeight - 40, r.top + ev.clientY - sy)) + "px";
+    };
+    const up = () => { h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up); };
+    h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+  });
+}
+dragByHandle($("wbub"), ".wbh");
+$("wbub").addEventListener("wheel", e => { const s = e.target.closest(".wbb"); if (!s || s.scrollHeight <= s.clientHeight ||
+  (e.deltaY < 0 && s.scrollTop <= 0) || (e.deltaY > 0 && s.scrollTop + s.clientHeight >= s.scrollHeight - 1)) e.preventDefault(); }, { passive: false });
+/* 小窓（dialog）もハンドル（見出しの帯）で動かせるように（フォームの共通ルール）。動かした小窓は fitOne で位置を戻さない。閉じたら元の位置 */
+document.querySelectorAll("dialog").forEach(d => dragByHandle(d, ".dhead", r => {
+  d.dataset.moved = "1"; Object.assign(d.style, { margin: "0", right: "auto", bottom: "auto", left: r.left + "px", top: r.top + "px" }); }));
 
 document.addEventListener("keydown", e => {
   if (e.target.closest("input,select,textarea") || document.querySelector("dialog[open]")) return;
@@ -1031,6 +1210,7 @@ function fitDialog() {
 }
 function fitOne(d) {
   d.style.maxHeight = Math.floor(VV.height - 20) + "px"; d.style.maxWidth = Math.floor(Math.min(640, VV.width - 20)) + "px";
+  if (d.dataset.moved) return;   // ハンドルで動かした小窓はそのまま
   if (zoomed()) Object.assign(d.style, { margin: "0", right: "auto", bottom: "auto", top: VV.offsetTop + 10 + "px", left: VV.offsetLeft + Math.max(10, (VV.width - d.offsetWidth) / 2) + "px" });
   else Object.assign(d.style, { margin: "", right: "", bottom: "", top: "", left: "" });
 }
@@ -1040,6 +1220,7 @@ function fitOne(d) {
 function showDialog(d) { const a = document.activeElement; if (a && a !== document.body) a.blur(); d.showModal(); }
 const syncModal = () => {
   const open = !!document.querySelector("dialog[open]");
+  document.querySelectorAll("dialog:not([open])").forEach(d => { if (d.dataset.moved) { d.dataset.moved = ""; Object.assign(d.style, { margin: "", right: "", bottom: "", top: "", left: "" }); } });
   document.body.classList.toggle("modal", open); fitDialog();
   const a = document.activeElement; if (a && a !== document.body && !a.closest("dialog[open]")) a.blur();
 };
@@ -1307,7 +1488,7 @@ function renderSum() {
   const wd = days.filter(isWeekday).length;
   const list = D.予約.filter(r => r.開始 <= to && r.終了 >= from);
   const ms = shownMachines();
-  const head = `<div class="tabs2"><button data-by="machine" class="${S.sumBy === "machine" ? "on" : ""}">機械ごと</button><button data-by="site" class="${S.sumBy === "site" ? "on" : ""}">現場ごと</button><button data-by="nego" class="${S.sumBy === "nego" ? "on" : ""}">特別単価</button>
+  const head = `<div class="tabs2"><button data-by="machine" class="${S.sumBy === "machine" ? "on" : ""}">機械ごと</button><button data-by="site" class="${S.sumBy === "site" ? "on" : ""}">現場ごと</button><button data-by="nego" class="${S.sumBy === "nego" ? "on" : ""}">特別単価</button><button data-by="wish" class="${S.sumBy === "wish" ? "on" : ""}">使いたい</button>
     <span class="note" style="align-self:center">期間：${from.replace(/-/g, "/")} 〜 ${to.replace(/-/g, "/")}（上の「開始」と長さ）　平日 ${wd}日　金額は単価表（その日の単価）×使った日・台数の目安。月極・施工・一式は開始日の期間に数える。特別単価が決まった予約はその単価</span>
     <span class="sp"></span><button class="sub" id="sCsv">CSV に書き出す</button></div>`;
   let body = "", csv = [];
@@ -1374,6 +1555,19 @@ function renderSum() {
       if (!x.sub.length) csv.push([...left, "", "", pText(x.m).replace(/,/g, ""), "", "", ""]);
       x.sub.forEach(s => csv.push([...left, note(s, x.vs).replace(/,/g, ""), s.days, pText(x.m, s.i).replace(/,/g, ""), Math.round(s.base), s.sp ? Math.round(s.amt) : "", Math.round(s.amt)]));
     });
+  } else if (S.sumBy === "wish") {
+    /* 使いたい（申し入れ）：相談中は全部・決着したものは期間にかかるもの。相談中を先に、新しい順 */
+    const ws = D.使いたい.filter(w => w.状態 === "相談中" || (w.開始 <= to && w.終了 >= from))
+      .sort((a, b) => ((a.状態 !== "相談中") - (b.状態 !== "相談中")) || (a.作成 < b.作成 ? 1 : -1));
+    const nowOf = w => w.状態 === "相談中" ? [...new Set(wishRes(w).map(r => r.現場))].join("、") : w.もと.join("、");
+    body = ws.length ? `<table class="t"><tr><th>状態</th><th>機械</th><th>区分</th><th>期間</th><th>いま（もと）の現場</th><th>使いたい現場</th><th>申し入れ</th><th>やり取り</th><th>最後のやり取り</th><th></th></tr>` +
+      ws.map(w => { const l = w.やり取り[w.やり取り.length - 1] || {};
+        return `<tr><td>${w.状態 === "相談中" ? "<b>相談中</b>" : w.状態}</td><td>${esc(mLabel(machine(w.機械)))}</td><td>${w.区分}</td><td class="small">${md(w.開始)}〜${md(w.終了)}</td>
+        <td>${esc(nowOf(w))}</td><td>${esc(w.現場)}</td><td class="small">${esc(w.人)}<br>${esc(w.作成 || "")}</td><td class="n">${w.やり取り.length}</td>
+        <td class="small">${esc(l.人 || "")}：${esc(l.文 || "")}</td><td><button class="sub" data-wish="${w.id}">表で開く</button></td></tr>`; }).join("") + `</table>`
+      : `<p class="note">使いたい（申し入れ）はありません。稼働表で予定の入っている線を右クリック（指は線を選んでもう1回タップ）→「この機械を使いたい（申し入れ）」で入れます。</p>`;
+    csv = [["状態", "機械", "区分", "開始", "終了", "いま（もと）の現場", "使いたい現場", "申し入れた人", "申し入れた日時", "やり取り"],
+      ...ws.map(w => [w.状態, mLabel(machine(w.機械)), w.区分, w.開始, w.終了, nowOf(w), w.現場, w.人, w.作成 || "", w.やり取り.map(x => `${x.人}（${x.時刻}）${x.文}`).join(" ／ ")])];
   } else if (S.sumBy === "nego") {
     /* 特別単価：機材センター長と交渉した予約の一覧（期間にかかるもの） */
     const ng = list.filter(r => r.交渉).map(r => {
@@ -1421,9 +1615,10 @@ function renderSum() {
   }
   el.innerHTML = head + body;
   el.querySelectorAll("[data-by]").forEach(b => b.onclick = () => { S.sumBy = b.dataset.by; saveView(); renderSum(); });
+  el.querySelectorAll("[data-wish]").forEach(b => b.onclick = () => showWishOnChart(b.dataset.wish));
   el.querySelectorAll("[data-ng]").forEach(b => b.onclick = () => { const r = D.予約.find(x => x.id === b.dataset.ng); if (r) openRes(r, {}, true); });
   if ($("sSort")) $("sSort").onchange = () => { S.sumSort = $("sSort").value; saveView(); renderSum(); };
-  $("sCsv").onclick = () => download(`自社機械_${{ machine: "機械ごと", site: "現場ごと", nego: "特別単価" }[S.sumBy]}_${from}_${to}.csv`,
+  $("sCsv").onclick = () => download(`自社機械_${{ machine: "機械ごと", site: "現場ごと", nego: "特別単価", wish: "使いたい" }[S.sumBy]}_${from}_${to}.csv`,
     "﻿" + csv.map(r => r.map(v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "")).join(",")).join("\r\n"), "text/csv");
 }
 
@@ -1674,6 +1869,7 @@ function renderAll() {
   else if (S.tab === "sum") renderSum();
   else if (S.tab === "bill") { if (window.renderBill) renderBill(); }   // 請求書（bill.js。2026-11-13）
   else renderMaster();
+  renderWish();
 }
 
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
