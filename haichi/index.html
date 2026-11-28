@@ -415,6 +415,9 @@ td .in.c{text-align:center}
   table.xl td.tc.sel,table.xl td.pick{box-shadow:none!important}
   table.xl td.tc.sel:not(.yellow):not(.cyan){background:transparent}
 }
+
+/* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
+input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
 </style>
 <meta name="robots" content="noindex,nofollow">
 <script src="../lib/msal-browser.min.js"></script>
@@ -5170,8 +5173,10 @@ function downloadText(name, text){
    版は「VrNNN の番号.直した回数」。版（フォルダ）を切らない軽い直しは 008.0001, 008.0002 … と下を進める。
    直したら APP_VER と HISTORY の先頭を必ず書き足すこと（README の版の履歴とそろえる）
    ===================================================================== */
-var APP_VER = "008.0022";
+var APP_VER = "008.0023";
 var HISTORY = [
+  {v: "008.0023", d: "2026-11-28", t: [
+    "日付の欄で 2026/12/14 の終わりが切れて見えないことがあったので、字の幅より狭くならないようにしました"]},
   {v: "008.0022", d: "2026-10-19", t: [
     "「浄明寺第1工区」は正式名称の「浄明寺(第1工区)」にそろえます（現場コード 510027）。Excel で「浄明寺第1工区」と書かれた日も、開くと「浄明寺(第1工区)」になります",
     "現場コードを10月の工事部会資料（柳沼さんの最新版）から取り直しました。「新宿南部」に 520001 が付きます（9月の資料では 520001 が いずみ野造成工事 でした）"]},

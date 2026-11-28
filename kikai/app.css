@@ -448,3 +448,5 @@ nav.appjump a:hover { background: #e8eef5; }
 dialog .dhead { touch-action: none; cursor: move; }
 dialog .dhead button { cursor: pointer; }
 @media print { #wbub, .wpin, .wband { display: none !important; } }
+/* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
+input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}

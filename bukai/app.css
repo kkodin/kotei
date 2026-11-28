@@ -489,3 +489,5 @@ nav.appjump { display: inline-flex; gap: 4px; margin: 0 8px; vertical-align: mid
 nav.appjump a { display: inline-block; background: #fff; color: #1f3a5f; border: 1px solid #fff; border-radius: 4px; padding: 2px 10px; font-size: 13px; font-weight: normal; text-decoration: none; white-space: nowrap; line-height: 1.6; }
 nav.appjump a:hover { background: #e8eef5; }
 @media print { nav.appjump { display: none !important; } }
+/* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
+input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}

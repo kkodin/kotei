@@ -557,3 +557,5 @@ table.fl i.fxbox { position: absolute; left: 0; right: 0; top: 0; bottom: 0; poi
 .flowhint { font-size: 13px; font-weight: bold; color: #b45309; background: #fff7e6; border: 1px solid #f0c27a; border-radius: 4px; padding: 2px 8px; white-space: nowrap; }
 .flowhint button { margin: 0 2px; }
 @media print { .flowhint { display: none !important; } }
+/* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
+input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}

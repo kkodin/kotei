@@ -487,3 +487,5 @@ dialog .btns.hoisted { display: none; }
 .calgrid button .pp.what { color: #8a5a00; }   /* 人のいない記入済みの日：休工・燃料など（2026-11-17） */
 .secT .planToDone { margin-left: 10px; font-size: 11px; padding: 1px 8px; font-weight: normal; }   /* 作業予定→完了報告（2026-11-17） */
 @media print { .secT .planToDone { display: none; } }
+/* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
+input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
