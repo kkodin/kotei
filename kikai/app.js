@@ -1106,7 +1106,15 @@ function renderWish() {
     $("wbFrom").onchange = setSpan; $("wbTo").onchange = setSpan;
     q("give").onclick = () => giveWish(w);
     q("ng").onclick = () => { if (confirm("この申し入れを断ります。よろしいですか？")) say("（断りました）", x => { x.状態 = "断る"; }); };
-    q("drop").onclick = () => { if (confirm("この申し入れを取り下げます。よろしいですか？")) say("（取り下げました）", x => { x.状態 = "取り下げ"; }); };
+    /* 取り下げたら、続けて吹き出しを消すか聞く（2026-11-30 ユーザー：取り下げても吹き出しが残る）。消さなければ「取り下げ」で残る */
+    q("drop").onclick = () => {
+      if (!confirm("この申し入れを取り下げます。よろしいですか？")) return;
+      say("（取り下げました）", x => { x.状態 = "取り下げ"; });
+      if (confirm("取り下げました。\nこの吹き出しも消しますか？やり取りも消えます（元に戻すで戻せます）。\n\n［キャンセル］なら「取り下げ」として残します。")) {
+        const id = w.id; closeWish();
+        commit(d => { d.使いたい = (d.使いたい || []).filter(x => x.id !== id); });
+      }
+    };
   }
   const rc = b.getBoundingClientRect();   // 中身が増えて下にはみ出したら上へ
   if (rc.bottom > innerHeight - 6) b.style.top = Math.max(6, innerHeight - 6 - rc.height) + "px";
