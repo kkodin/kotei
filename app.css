@@ -96,7 +96,10 @@ header .chk { font-size: 13px; white-space: nowrap; cursor: pointer; }
 .bar.sumbar { background: #9fb3c8; color: #1f2d3a; cursor: pointer; box-shadow: none; }
 .corner .fold { font-size: .92em; padding: 0 5px; margin-left: 4px; }
 .sname .code, .sname .tanto { display: block; font-weight: normal; font-size: .86em; color: #666; }
-.lanes { flex: none; }
+.lanes { flex: none; display: flex; flex-direction: column; }
+/* 現場名の欄が工種より高いとき、工種の下の空いた所にも工種名の欄の白い帯を伸ばす（2026-11-30 ユーザー：空白に休みの斜線や土日の色が入り込む） */
+.lanes::after { content: ""; flex: 1 0 0; align-self: flex-start; position: sticky; left: calc(var(--sw) * var(--lz, 1)); z-index: 4;
+  width: calc(var(--lw) * var(--lz, 1)); box-sizing: border-box; background: #fff; border-right: 1px solid #9aa3ad; }
 .lane { display: flex; height: var(--rh); border-bottom: 1px dotted var(--line); }
 .lane:last-child { border-bottom: none; }
 .llab { position: sticky; left: calc(var(--sw) * var(--lz, 1)); z-index: 4; width: calc(var(--lw) * var(--lz, 1)); flex: none; background: #fff; border-right: 1px solid #9aa3ad; font-size: calc(13px * var(--lfz, 1)); padding: 0 calc(4px * var(--lz, 1)); line-height: var(--rh); overflow: hidden; white-space: nowrap; }
