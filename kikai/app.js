@@ -514,9 +514,19 @@ function koteiIssues() {
   const t = todayKey();
   return D.予約.filter(r => r.終了 >= t).map(r => ({ r, ds: noKotei(r, t) })).filter(x => x.ds.length);
 }
-let NK = new Set();
+/* 工程外の吹き出し（2026-11-30 ユーザー：札でなく、吹き出しに引き出し線を付けて工程外の日を指す）。
+   表に見えている工程外の日のかたまりの最初の日の上（いちばん上の段なら下）に出し、矢印でその日を指す。押すと一覧 */
+function nkCallout(r, from, N, dw, rh, top) {
+  const set = NKD[r.id]; if (!set) return "";
+  const to = dayAdd(from, N - 1), ds = [...set].filter(k => k >= from && k <= to).sort(); if (!ds.length) return "";
+  const x = dayDiff(from, ds[0]) * dw + dw / 2, up = top >= rh;   // 上に出す余地が無ければ下
+  return `<div class="nkc${up ? "" : " dn"}" data-nk="${r.id}" style="left:${Math.max(0, x - 12)}px;top:${up ? top - rh + 1 : top + rh - 3}px;--ax:${Math.min(12, x)}px"
+    title="${esc(mLabel(machine(r.機械)) + "（" + r.区分 + "）：工程表で工程が無い日 " + spanText([...set]))}
+押すと一覧">⚠ 工程外 ${esc(spanText([...set]))}</div>`;
+}
+let NK = new Set(), NKD = {};   // NKD＝予約 id → 工程の無い日の Set（線のその日に黄色の斜線。2026-11-30 ユーザー：札が線の頭にあり 12/7 が悪いように見えた）
 function showNk() {
-  const L = koteiIssues(); NK = new Set(L.map(x => x.r.id));
+  const L = koteiIssues(); NK = new Set(L.map(x => x.r.id)); NKD = {}; L.forEach(x => { NKD[x.r.id] = new Set(x.ds); });
   $("nkN").textContent = L.length ? `⚠ 工程に無い日の機械 ${L.length}件` : "";
   if (!$("nkBox").hidden) openNk();
   return L;
@@ -841,6 +851,7 @@ function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false, dn = fa
     const k = dayAdd(from, i);
     if (!planned(r, k)) gaps.push(i);
     else if (r.未使用.includes(k)) g.push(`<i class="nu" style="left:${(i - s) * dw}px;width:${dw}px"></i>`);   // あとから「使わなかった」と申告した日
+    else if (NKD[r.id]?.has(k)) g.push(`<i class="nkd" style="left:${(i - s) * dw}px;width:${dw}px" title="${md(k)} は工程表で工程が無い日"></i>`);   // 工程外の日
   }
   let gs = -1;
   for (let j = 0; j <= gaps.length; j++) {
@@ -858,7 +869,7 @@ function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false, dn = fa
   if (S.focus && r.現場 !== S.focus) cls.push("dim");
   const what = bySite ? (r.区分 === "夜" ? "☾" : "") + esc(mLabel(machine(r.機械))) : esc(r.現場);   // 行＝現場のときは棒に機械名（夜は ☾）
   return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2 + off}px;background-color:${color};--c:${color}">` +
-    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${NK.has(r.id) ? `<b class="tk nk">工程外</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
+    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>` + nkCallout(r, from, N, dw, rh, row * rh + 2 + off);
 }
 /* 線の字（2026-10-28 ユーザー）
    ①線の開始日が画面の左（機械名の列の下）に隠れているときは、字を見えている所まで右へ逃がす（スクロールのたびに labelShift）。
@@ -894,7 +905,9 @@ function labelFit() {
       row.forEach((o, i) => {
         const tw = o.l.getBoundingClientRect().width, next = row[i + 1]?.L ?? cells.offsetWidth;
         const segs = barSegs(o);
-        if (!segs.length || tw <= segs[0][1] - 6) { used = o.L + o.W; return; }
+        if (!segs.length) { used = o.L + o.W; return; }
+        /* 線の頭が使わない日のときは、字を最初の使う日から始める（2026-11-30 ユーザー：頭の日のチェックを外すと、字が白抜きに重なって見えない） */
+        if (tw <= segs[0][1] - 6) { if (segs[0][0] > 0) { o.fix = segs[0][0]; o.l.style.left = segs[0][0] + "px"; } used = o.L + o.W; return; }
         const seg = segs.find(([x, w]) => tw <= w - 6);
         if (seg) { o.fix = seg[0]; o.l.style.left = seg[0] + "px"; used = o.L + o.W; return; }
         /* 相手の行：昼の線（いちばん下の段）→ すぐ下の夜の行、夜の線（いちばん上の段）→ すぐ上の昼の行 */
@@ -957,7 +970,7 @@ function dayIndexAt(cells, x) {   // 拡大・縮小していても合うよう�
 
 $("chart").addEventListener("pointerdown", e => {
   hideCtx();
-  if (e.target.closest(".wpin, .cmt")) return;   // 吹き出し・コメントの印は下の click で開く
+  if (e.target.closest(".wpin, .cmt, .nkc")) return;   // 吹き出し・コメントの印は下の click で開く
   const cells = e.target.closest(".cells");
   if (!cells || e.button !== 0) return;
   const barEl = e.target.closest(".bar");
@@ -1062,7 +1075,7 @@ $("chart").addEventListener("touchstart", e => {
   lastTouch = Date.now();
   if (e.touches.length !== 1) { touchCancel(); return; }
   const t = e.touches[0], cells = e.target.closest?.(".cells");
-  if (!cells || e.target.closest?.(".wpin, .cmt")) { T = null; return; }
+  if (!cells || e.target.closest?.(".wpin, .cmt, .nkc")) { T = null; return; }
   hideCtx(); hideTip();
   const b = barOf(e.target), x = t.clientX, y = t.clientY;
   T = { x0: x, y0: y, x, y, cells, b, d0: dayIndexAt(cells, x), mode: null };
@@ -1133,7 +1146,7 @@ $("chart").addEventListener("touchcancel", touchCancel);
 $("chart").addEventListener("dblclick", e => {
   if ($("dRes").open || Date.now() - lastTouch < 800) return;   // 指のダブルタップは上の touch で済んでいる
   const t = document.elementFromPoint(e.clientX, e.clientY);   // 押している間は #chart に捕まえているので、下の要素を取り直す
-  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin, .cmt")) return;
+  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin, .cmt, .nkc")) return;
   const barEl = t.closest(".bar"), r = barEl && D.予約.find(x => x.id === barEl.dataset.id);
   if (r) { openRes(r); return; }
   const k = rangeDays()[dayIndexAt(cells, e.clientX)];
@@ -1178,11 +1191,12 @@ const hideTip = () => { $("tip").hidden = true; };
 /* 右クリックのメニュー */
 $("chart").addEventListener("contextmenu", e => {
   if (Date.now() - lastTouch < 800) { e.preventDefault(); return; }   // 指の長押し（Android）は上の touch の処理
-  if (e.target.closest(".wpin, .cmt")) { e.preventDefault(); return; }
+  if (e.target.closest(".wpin, .cmt, .nkc")) { e.preventDefault(); return; }
   chartMenu(e);
 });
 $("chart").addEventListener("click", e => { const p = e.target.closest(".wpin"); if (p) { e.stopPropagation(); openWish(p.dataset.w, p); return; }
-  const c = e.target.closest(".cmt"); if (c) { e.stopPropagation(); openCmt(c.dataset.c, c); } });
+  const c = e.target.closest(".cmt"); if (c) { e.stopPropagation(); openCmt(c.dataset.c, c); return; }
+  if (e.target.closest(".nkc")) { e.stopPropagation(); openNk(); } });
 /* 指：選んである線をもう1回タップしたときも、このメニュー（2026-10-28 ユーザー） */
 function chartMenu(e) {
   const cells = e.target.closest(".cells"); if (!cells) return;
