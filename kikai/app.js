@@ -721,7 +721,8 @@ function drawFlow() {
   /* 昼・夜の枠ごとに、その機械がいる棒（無ければ飛ばす） */
   const slots = [];
   days.forEach((k, i) => ["昼", "夜"].forEach(kb => {
-    const o = bars.find(o => o.r.区分 === kb && o.r.開始 <= k && k <= o.r.終了 && works(o.r, k)); if (!o) return;
+    /* 置場（積置き・機材センターなど）は使う日でなくても、期間中ずっとそこにある（2026-11-30 ユーザー：11日金曜の夜勤のあと、土日の積置きへ線が行かなかった） */
+    const o = bars.find(o => o.r.区分 === kb && o.r.開始 <= k && k <= o.r.終了 && (works(o.r, k) || siteOf(o.r.現場).種類 === "置場")); if (!o) return;
     const cr = o.b.parentNode.getBoundingClientRect(), br = o.b.getBoundingClientRect();
     const xl = cr.left - base.left + i * dw;
     slots.push({ o, kb, xl, xr: xl + dw, y: br.top + br.height / 2 - base.top, top: br.top - base.top, bot: br.bottom - base.top });
@@ -733,18 +734,25 @@ function drawFlow() {
     if (a.o.b === c.o.b) continue;   // 同じ棒の中で続いている
     if (a.o.b.closest(".mach") === c.o.b.closest(".mach") && Math.abs(a.y - c.y) < 2 && c.xl - a.xr >= -1) continue;   // 同じ現場の同じ段で続く別の予約
     const x1 = a.xr, x2 = c.xl, up = c.y < a.y;
-    let d;
+    let P;   // 曲がり角の点
     if (x2 < x1 - 1) {   // 同じ日の昼 → 夜：上（下）へ出て、行の外を回って左から入る
       const xs = x1 - q, ys = up ? a.top : a.bot, ym = up ? a.top - 5 : a.bot + 5;
-      d = `M${xs},${ys} V${ym} H${x2 - g} V${c.y} H${x2}`;
+      P = [[xs, ys], [xs, ym], [x2 - g, ym], [x2 - g, c.y], [x2, c.y]];
     } else if (x2 - x1 < 2 * g) {   // 次の日へすぐ：右から出て、次の日に入った所で縦に曲がり、上（下）から入る
       const xt = x2 + q, ye = up ? c.bot : c.top;
-      d = Math.abs(a.y - c.y) < 2 ? `M${x1},${a.y} H${x2}` : `M${x1},${a.y} H${xt} V${ye}`;
+      P = Math.abs(a.y - c.y) < 2 ? [[x1, a.y], [x2, a.y]] : [[x1, a.y], [xt, a.y], [xt, ye]];
     } else {   // 日が空く：右から出て、すぐ縦に曲がり、左から入る
-      d = `M${x1},${a.y} H${x1 + g} V${c.y} H${x2}`;
+      P = [[x1, a.y], [x1 + g, a.y], [x1 + g, c.y], [x2, c.y]];
     }
     const col = c.kb === "夜" ? NIGHT_C : DAY_C;
-    p += `<path d="${d}" stroke="${col}" marker-end="url(#fa${c.kb === "夜" ? "n" : "d"})"/>`;
+    p += `<path d="M${P.map(v => v.join(",")).join(" L")}" stroke="${col}" marker-end="url(#fa${c.kb === "夜" ? "n" : "d"})"/>`;
+    /* 途中の向きの矢印（2026-11-30 ユーザー：かぎ線に方向の矢印）：まっすぐな所の真ん中に小さな三角（短い所と、終わりの矢印に近い最後の短い所は付けない） */
+    for (let j = 1; j < P.length; j++) {
+      const [ax, ay] = P[j - 1], [bx, by] = P[j], len = Math.hypot(bx - ax, by - ay);
+      if (len < 26) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len, mx = (ax + bx) / 2, my = (ay + by) / 2, h = 4;
+      p += `<polygon class="fa" points="${mx + ux * h},${my + uy * h} ${mx - ux * h - uy * h},${my - uy * h + ux * h} ${mx - ux * h + uy * h},${my - uy * h - ux * h}" fill="${col}"/>`;
+    }
   }
   if (!p) return;
   ch.insertAdjacentHTML("beforeend", `<svg class="flow" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>
