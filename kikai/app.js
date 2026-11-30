@@ -709,7 +709,10 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
 /* 機械の流れ（2026-11-30 ユーザー：機械名で1台に絞ったら、その機械の流れを線でつないで追えるように）。
    行＝現場で1台に絞っているとき、昼・夜の順（その日の昼 → その日の夜 → 次の日の昼…）に、その機械がいる棒をたどり、居場所が変わる所を矢印の線でつなぐ。
    同日 ユーザー：桜森で昼に使って同じ日の夜に大塚配水で使うときは、14日の右側 → 14日の夜の棒の右側 → そこから 15日の昼（14日と15日の間）へ。
-   → 昼の棒はその日の左端から入って右端から出る。夜の棒はその日の右端（その日と次の日の境）で入って出る。線の色は行き先の昼＝オレンジ・夜＝紺 */
+   → 同日（エクセルの絵）：かぎ形（直角に曲がる）の線にする。棒の日の左＝入る所、右＝出る所。
+     ・同じ日の昼 → 夜：昼の棒のその日の右寄りから上（下）へ縦に出て、行の外で横に曲がり、夜の棒の左より手前まで戻って、左から入る
+     ・次の日へすぐ（夜 → 翌朝の昼・次の日に別の現場）：右から出て、次の日に少し入った所で縦に曲がり、行き先の棒の上（下）から入る
+     ・日が空く：右から出て、すぐ縦に曲がり、行き先の棒の左から入る。線の色は行き先の昼＝オレンジ・夜＝紺 */
 function drawFlow() {
   const ch = $("chart"); ch.querySelector("svg.flow")?.remove();
   if (S.rows !== "site" || !S.mid) return;
@@ -720,18 +723,28 @@ function drawFlow() {
   days.forEach((k, i) => ["昼", "夜"].forEach(kb => {
     const o = bars.find(o => o.r.区分 === kb && o.r.開始 <= k && k <= o.r.終了 && works(o.r, k)); if (!o) return;
     const cr = o.b.parentNode.getBoundingClientRect(), br = o.b.getBoundingClientRect();
-    const xl = cr.left - base.left + i * dw, xr = xl + dw, y = br.top + br.height / 2 - base.top;
-    slots.push({ o, kb, xin: kb === "夜" ? xr : xl, xout: xr, y });
+    const xl = cr.left - base.left + i * dw;
+    slots.push({ o, kb, xl, xr: xl + dw, y: br.top + br.height / 2 - base.top, top: br.top - base.top, bot: br.bottom - base.top });
   }));
+  const g = Math.max(6, Math.min(12, dw * 0.35)), q = Math.max(6, dw * 0.3);
   let p = "";
   for (let i = 1; i < slots.length; i++) {
     const a = slots[i - 1], c = slots[i];
     if (a.o.b === c.o.b) continue;   // 同じ棒の中で続いている
-    if (a.o.b.closest(".mach") === c.o.b.closest(".mach") && Math.abs(a.y - c.y) < 2 && c.xin - a.xout >= -1) continue;   // 同じ現場の同じ段で続く別の予約
-    const x1 = a.xout, y1 = a.y, x2 = c.xin, y2 = c.y, dx = Math.max(18, Math.abs(x2 - x1) / 2);
-    const c2 = c.kb === "夜" ? x2 + dx : x2 - dx;   // 夜は右から入る・昼は左から入る
+    if (a.o.b.closest(".mach") === c.o.b.closest(".mach") && Math.abs(a.y - c.y) < 2 && c.xl - a.xr >= -1) continue;   // 同じ現場の同じ段で続く別の予約
+    const x1 = a.xr, x2 = c.xl, up = c.y < a.y;
+    let d;
+    if (x2 < x1 - 1) {   // 同じ日の昼 → 夜：上（下）へ出て、行の外を回って左から入る
+      const xs = x1 - q, ys = up ? a.top : a.bot, ym = up ? a.top - 5 : a.bot + 5;
+      d = `M${xs},${ys} V${ym} H${x2 - g} V${c.y} H${x2}`;
+    } else if (x2 - x1 < 2 * g) {   // 次の日へすぐ：右から出て、次の日に入った所で縦に曲がり、上（下）から入る
+      const xt = x2 + q, ye = up ? c.bot : c.top;
+      d = Math.abs(a.y - c.y) < 2 ? `M${x1},${a.y} H${x2}` : `M${x1},${a.y} H${xt} V${ye}`;
+    } else {   // 日が空く：右から出て、すぐ縦に曲がり、左から入る
+      d = `M${x1},${a.y} H${x1 + g} V${c.y} H${x2}`;
+    }
     const col = c.kb === "夜" ? NIGHT_C : DAY_C;
-    p += `<path d="M${x1},${y1} C${x1 + dx},${y1} ${c2},${y2} ${x2},${y2}" stroke="${col}" marker-end="url(#fa${c.kb === "夜" ? "n" : "d"})"/>`;
+    p += `<path d="${d}" stroke="${col}" marker-end="url(#fa${c.kb === "夜" ? "n" : "d"})"/>`;
   }
   if (!p) return;
   ch.insertAdjacentHTML("beforeend", `<svg class="flow" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>

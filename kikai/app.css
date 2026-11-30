@@ -499,7 +499,7 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 #mfilt .mfh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 #mfilt .mfh .note { flex: 1; }
 #chart svg.flow { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
-#chart svg.flow path { fill: none; stroke-width: 2.5; stroke-dasharray: 6 3; opacity: .9; }
+#chart svg.flow path { fill: none; stroke-width: 2; stroke-linejoin: round; opacity: .95; }   /* かぎ形の実線（2026-11-30 エクセルの絵） */
 #chart svg.flow marker path { stroke: none; stroke-dasharray: none; }
 #vQ.on { background: #fff3c4; border-color: #e0a800; color: #5a3d00; font-weight: 700; }
 .mname .dk { color: #8a5a00; font-weight: 700; }
