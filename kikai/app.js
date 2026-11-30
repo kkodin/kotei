@@ -542,7 +542,7 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
 }
 /* 空いている所から予約を入れる（行＝機械：その機械・昼夜。線を引く現場があればそのまま線／行＝現場：その現場で小窓） */
 function emptyAdd(cells, a, b) {
-  if (cells.dataset.site != null) { openRes(null, { 現場: cells.dataset.site, 開始: a, 終了: b }); return; }
+  if (cells.dataset.site != null) { openRes(null, { 現場: cells.dataset.site, 区分: cells.dataset.k || "昼", 開始: a, 終了: b }); return; }
   if (S.paint) quickAdd(cells.dataset.m, cells.dataset.k, a, b);
   else openRes(null, { 機械: cells.dataset.m, 区分: cells.dataset.k, 開始: a, 終了: b });
 }
@@ -648,9 +648,10 @@ function renderChart() {
   $("warn").title = nBad ? "押すと最初の場所へ" : "";
 }
 
+const DAY_C = "#ef7d1a", NIGHT_C = "#2b3f86";
 function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false) {
   const s = Math.max(0, dayDiff(from, r.開始)), e = Math.min(N - 1, dayDiff(from, r.終了));
-  const st = siteOf(r.現場), color = st.色 || "#8a96a3";
+  const st = siteOf(r.現場), color = bySite ? (r.区分 === "夜" ? NIGHT_C : DAY_C) : st.色 || "#8a96a3";   // 行＝機械は現場の色、行＝現場は 昼＝オレンジ・夜＝紺（2026-11-30 ユーザー）
   const gaps = [], g = [];
   for (let i = s; i <= e; i++) {
     const k = dayAdd(from, i);
@@ -671,7 +672,6 @@ function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false) {
   if (conf) cls.push("conf");
   if (S.sel === r.id) cls.push("sel");
   if (S.focus && r.現場 !== S.focus) cls.push("dim");
-  if (bySite && r.区分 === "夜") cls.push("nb");
   const what = bySite ? (r.区分 === "夜" ? "☾" : "") + esc(mLabel(machine(r.機械))) : esc(r.現場);   // 行＝現場のときは棒に機械名（夜は ☾）
   return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2 + off}px;background-color:${color};--c:${color}">` +
     g.join("") + `<span class="lbl">${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
@@ -716,7 +716,7 @@ function labelFit() {
         /* 相手の行：昼の線（いちばん下の段）→ すぐ下の夜の行、夜の線（いちばん上の段）→ すぐ上の昼の行 */
         const k = cells.dataset.k, other = k === "昼" ? cells.nextElementSibling : cells.previousElementSibling;
         const edge = k === "昼" ? parseFloat(top) === tops[tops.length - 1] : parseFloat(top) === tops[0];
-        if (edge && other?.matches?.(".cells") && other.dataset.m === cells.dataset.m && !cells.classList.contains("hw") && !other.classList.contains("hw")) {   // 吹き出しの印がある行には出さない
+        if (edge && cells.dataset.site == null && other?.matches?.(".cells") && other.dataset.m === cells.dataset.m && !cells.classList.contains("hw") && !other.classList.contains("hw")) {   // 吹き出しの印がある行には出さない
           const a = o.L, b = o.L + tw + 14;
           const rowsO = [...(rows.get(other) || [])], nearTop = k === "昼" ? Math.min(...rowsO.map(x => x.T), Infinity) : Math.max(...rowsO.map(x => x.T), -Infinity);
           const sameRow = rowsO.filter(x => x.T === nearTop);
@@ -1910,7 +1910,8 @@ function renderLegend() {
   const from = S.from, to = rangeEnd();
   const n = {}; D.予約.filter(r => r.開始 <= to && r.終了 >= from).forEach(r => { n[r.現場] = (n[r.現場] || 0) + workDays(r, from, to); });
   const list = Object.keys(n).sort((a, b) => (isReal(b) - isReal(a)) || n[b] - n[a]);
-  $("legend").innerHTML = (list.length ? `<b>この期間の行き先：</b>` : "") + list.map(s => `<span data-s="${esc(s)}" class="${S.focus === s ? "on" : ""}" title="押すとこの現場だけ目立たせる／もう一度で戻す。ダブルクリックで「線を引く現場」にする">
+  $("legend").innerHTML = (S.rows === "site" ? `<b>棒の色：</b><span><i style="background:${DAY_C}"></i>☀昼</span><span><i style="background:${NIGHT_C}"></i>☾夜</span>　` : "") +
+    (list.length ? `<b>この期間の行き先：</b>` : "") + list.map(s => `<span data-s="${esc(s)}" class="${S.focus === s ? "on" : ""}" title="押すとこの現場だけ目立たせる／もう一度で戻す。ダブルクリックで「線を引く現場」にする">
     <i style="background:${siteOf(s).色}"></i>${esc(s)} <small>${n[s]}日</small></span>`).join("") +
     `<span class="note">　空いている所：なぞる＝予約の線を引く（線を引く現場を選んでいればその現場、無ければ小窓で選ぶ）・ダブルクリック＝その日1日　バー：動かす・端で延ばす・ダブルクリック＝直す・右クリック＝メニュー　<i style="background:var(--idle)"></i>＝遊んでいる平日　機械名の下の %＝表示している期間の稼働率（平日のうち現場にいた日）</span>`;
   $("legend").querySelectorAll("[data-s]").forEach(x => {
@@ -1966,7 +1967,7 @@ $("vPaint").onchange = () => {
   }
   S.paint = n; saveView();
 };
-$("vRows").onchange = () => { S.rows = $("vRows").value; saveView(); renderChart(); requestAnimationFrame(() => { $("wrap").scrollTop = 0; }); };
+$("vRows").onchange = () => { S.rows = $("vRows").value; saveView(); renderChart(); renderLegend(); requestAnimationFrame(() => { $("wrap").scrollTop = 0; }); };
 $("vIdle").onchange = () => { S.idle = $("vIdle").checked; saveView(); renderChart(); };
 $("vFocus").onchange = () => { S.focus = $("vFocus").value; saveView(); renderChart(); renderLegend(); };
 $("bUndo").onclick = undo; $("bRedo").onclick = redo;
