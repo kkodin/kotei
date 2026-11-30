@@ -88,7 +88,7 @@ function mergeSites(d) {
 }
 function normalize(d) {
   if (!d || d.形式 !== "自社機械稼働表") throw new Error("自社機械稼働表のデータではありません");
-  d.機械 = d.機械 || []; d.現場 = d.現場 || []; d.予約 = d.予約 || []; d.使いたい = d.使いたい || [];
+  d.機械 = d.機械 || []; d.現場 = d.現場 || []; d.予約 = d.予約 || []; d.使いたい = d.使いたい || []; d.コメント = d.コメント || [];
   mergeSites(d);
   d.使いたい.forEach(w => { w.やり取り = w.やり取り || []; w.もと = w.もと || []; w.状態 = w.状態 || "相談中"; });
   d.予約.forEach(r => { r.休み = r.休み || []; r.出勤 = r.出勤 || []; r.未使用 = r.未使用 || []; r.状態 = r.状態 || "確定"; });
@@ -182,7 +182,7 @@ function commit(fn, opt = {}) {
 }
 /* to の中身に戻す関数（from と to で違う所だけ） */
 function patchTo(to, from) {
-  const keys = { 機械: x => x.id, 予約: x => x.id, 現場: x => x.名前, 使いたい: x => x.id };
+  const keys = { 機械: x => x.id, 予約: x => x.id, 現場: x => x.名前, 使いたい: x => x.id, コメント: x => x.id };
   const ops = [];
   Object.keys(keys).forEach(c => {
     const k = keys[c], A = new Map((from[c] || []).map(x => [k(x), JSON.stringify(x)])), B = new Map((to[c] || []).map(x => [k(x), x]));
@@ -463,6 +463,120 @@ function overOf(v) {
   }
   return Object.entries(over).map(([s, ds]) => `${s}（${spanText(ds)}）`);
 }
+/* ---------- 工程との連動（2026-11-30 ユーザー） ----------
+   全体工程表の 工程データ（会社の OneDrive。現場ごとの 現場_<id>.json と 休日.json）を読むだけ（工程表には書かない）。
+   ・工程に予定が無い日に機械を入れる（小窓の保存・線を引く・動かす・伸ばす）ときに「入れる日付を間違えていませんか？」と聞く（入れることはできる）
+   ・工程を直して、機械の予定が工程の無い日に残ったら、上の帯に「⚠ 工程に無い日の機械 n件」・線に「工程外」の札。押すと一覧で、表で見る／その日を使わない日にする
+   機械の現場と工程の現場は、工事コード → 現場名（工程の略称・名前）で合わせる。工程表に無い現場・置場・整備は見ない。
+   工程が有る日＝その現場の、同じ昼／夜の工種（段）の工程線（バー）が、その日に作業する日（段の土日祝・バーの休工日・会社の休み。全体工程表の barWorks と同じ決まり） */
+const KT = { sites: [], rest: new Set(), tags: {}, ready: false, last: "" };
+const ktNm = x => x.略称 || x.名前 || "";
+const ktKubun = ln => !ln ? "昼" : ln.区分 || (/夜/.test(ln.名前 || "") ? "夜" : "昼");
+function ktRule(ln, k) {
+  if (holidayOf(k)) return ln.祝 === true;
+  const w = dayDow(k); if (w === 0) return ln.日 === true; if (w === 6) return ln.土 !== false; return true;
+}
+function ktBarWorks(ln, b, k) {
+  if (KT.rest.has(k)) return false;
+  if ((b.休み || []).includes(k)) return false;
+  if ((b.出勤 || []).includes(k)) return true;
+  return !!ln && ktRule(ln, k);
+}
+/* 機械の現場名 → 工程の現場（無ければ null） */
+function ktSite(name) {
+  if (!KT.ready || !name) return null;
+  const s = D.現場.find(x => x.名前 === name);
+  if (s && (s.種類 || "現場") !== "現場") return null;
+  const L = KT.sites;
+  return (s?.コード && L.find(x => x.コード && String(x.コード) === String(s.コード))) || L.find(x => ktNm(x) === name) || L.find(x => x.名前 === name) || null;
+}
+/* その現場・その昼夜で、その日に工程があるか（工程表に無い現場は null） */
+function ktWorks(name, kb, k) {
+  const t = ktSite(name); if (!t) return null;
+  return (t.バー || []).some(b => b.開始 <= k && k <= b.終了 && (() => { const ln = (t.段 || []).find(l => l.id === b.段); return ln && ktKubun(ln) === kb && ktBarWorks(ln, b, k); })());
+}
+/* 予約 v の使う日のうち、工程が無い日（from 以降） */
+function noKotei(v, from = "") {
+  if (!KT.ready || !v.現場 || !v.開始 || !v.終了 || !ktSite(v.現場)) return [];
+  const out = [];
+  for (let k = v.開始 > from ? v.開始 : from; k <= v.終了; k = dayAdd(k, 1)) if (works(v, k) && ktWorks(v.現場, v.区分, k) === false) out.push(k);
+  return out;
+}
+/* 入れる前の確認：工程の無い日（直す前から工程の無い日だった日は聞かない）。true＝入れてよい */
+function koteiOk(v, before) {
+  let ds = noKotei(v); if (!ds.length) return true;
+  if (before) { const old = new Set(before.現場 === v.現場 && before.区分 === v.区分 ? noKotei(before) : []); ds = ds.filter(k => !old.has(k)); if (!ds.length) return true; }
+  return confirm(`⚠ 工程表では、「${v.現場}」の${v.区分}の工程が無い日です：\n${spanText(ds.slice())}\n\n入れる日付を間違えていませんか？\n\n［OK］このまま入れる　［キャンセル］入れない（日付を直す）`);
+}
+/* 工程に無い日に残っている、これからの機械の予定 → [{ r, ds }] */
+function koteiIssues() {
+  if (!KT.ready) return [];
+  const t = todayKey();
+  return D.予約.filter(r => r.終了 >= t).map(r => ({ r, ds: noKotei(r, t) })).filter(x => x.ds.length);
+}
+let NK = new Set();
+function showNk() {
+  const L = koteiIssues(); NK = new Set(L.map(x => x.r.id));
+  $("nkN").textContent = L.length ? `⚠ 工程に無い日の機械 ${L.length}件` : "";
+  if (!$("nkBox").hidden) openNk();
+  return L;
+}
+function openNk() {
+  const L = koteiIssues(), box = $("nkBox");
+  if (!L.length) { box.hidden = true; return; }
+  box.innerHTML = `<div class="mfh"><b>⚠ 工程に無い日の機械の予定（${L.length}件）</b><span class="note">工程表で工程が無い日に、機械の予定が入っています。日付を確かめて直してください。</span><button type="button" class="sub" data-x>閉じる</button></div>
+    <table class="t">` + L.sort((a, b) => a.ds[0] < b.ds[0] ? -1 : 1).map(x => `<tr><td><b>${esc(x.r.現場)}</b></td><td>${esc(mLabel(machine(x.r.機械)))}（${x.r.区分}）</td>
+      <td>予約 ${md(x.r.開始)}〜${md(x.r.終了)}<br><span class="w">工程が無い日：${esc(spanText(x.ds.slice()))}</span></td>
+      <td><button type="button" class="sub" data-see="${x.r.id}">表で見る</button> <button type="button" data-off="${x.r.id}" title="工程が無い日を、この予約の使わない日（休み）にします">この日を使わない日にする</button></td></tr>`).join("") + `</table>`;
+  box.hidden = false;
+  const r = $("nkN").getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(r.left, innerWidth - box.offsetWidth - 4)) + "px"; box.style.top = r.bottom + 4 + "px";
+}
+$("nkN").onclick = () => { if ($("nkBox").hidden) openNk(); else $("nkBox").hidden = true; };
+$("nkBox").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.x != null) { $("nkBox").hidden = true; return; }
+  const id = t.dataset.see || t.dataset.off, r = D.予約.find(x => x.id === id); if (!r) return;
+  if (t.dataset.see) {
+    const k = noKotei(r, todayKey())[0] || r.開始;
+    $("nkBox").hidden = true;
+    if (k < S.from || k > rangeEnd()) S.from = dayAdd(k, -((dayDow(k) + 6) % 7));
+    const m = machine(r.機械); if (m && S.fold) { delete S.fold[catOf(m)]; delete S.fold["§現場"]; }
+    S.sel = r.id; saveView(); setTab("chart");
+    requestAnimationFrame(() => document.querySelector(`#chart .bar[data-id="${id}"]`)?.scrollIntoView({ block: "center", inline: "center" }));
+    return;
+  }
+  const ds = noKotei(r, todayKey());
+  if (!ds.length || !confirm(`「${r.現場}」${mLabel(machine(r.機械))}（${r.区分}）の\n${spanText(ds.slice())}\nを使わない日にします。よろしいですか？`)) return;
+  commit(d => { const x = d.予約.find(y => y.id === id); if (!x) return; ds.forEach(k => { if (planned(x, k)) togglePlan(x, k); }); trimDays(x); stamp(x); });
+});
+document.addEventListener("pointerdown", e => { if (!$("nkBox").hidden && !e.target.closest("#nkBox, #nkN")) $("nkBox").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("nkBox").hidden) $("nkBox").hidden = true; });
+/* 工程データを読む（変わったファイルだけ読み直す）。読めない人（共有されていない等）は、この機能を使わないだけ */
+async function loadKotei() {
+  const f = CFG.koteiFolder; if (DEMO || !f?.itemId) return;
+  try {
+    const base = `/drives/${f.driveId}/items/${f.itemId}`;
+    let url = base + "/children?$select=name,eTag,id&$top=999", items = [];
+    while (url) { const res = await g(url.replace(GRAPH, "")); if (!res.ok) return; const j = await res.json(); items = items.concat(j.value || []); url = j["@odata.nextLink"] || ""; }
+    const want = items.filter(it => /^現場_.+\.json$/.test(it.name) || it.name === "休日.json");
+    let changed = !KT.ready;
+    const docs = KT.docs || (KT.docs = {});
+    await Promise.all(want.map(async it => {
+      if (KT.tags[it.name] === it.eTag && docs[it.name]) return;
+      const res = await g(`/drives/${f.driveId}/items/${it.id}/content`); if (!res.ok) return;
+      docs[it.name] = await res.json(); KT.tags[it.name] = it.eTag; changed = true;
+    }));
+    Object.keys(docs).forEach(n => { if (!want.some(it => it.name === n)) { delete docs[n]; delete KT.tags[n]; changed = true; } });
+    if (!changed) return;
+    KT.sites = Object.entries(docs).filter(([n, d]) => n.startsWith("現場_") && d && !d.消した).map(([, d]) => d);
+    KT.rest = new Set((docs["休日.json"]?.休み) || []);
+    const first = !KT.ready; KT.ready = true;
+    const before = KT.last, L = koteiIssues(), now = L.map(x => x.r.id + ":" + x.ds.join(",")).sort().join("|"); KT.last = now;
+    if (S.tab === "chart") renderChart(); else showNk();
+    if (!first && now && now !== before) toast(`工程表が変わりました。工程に無い日に機械の予定が ${L.length}件あります（上の「⚠ 工程に無い日の機械」）`);
+  } catch (e) { console.warn("工程データを読めませんでした", e); }
+}
 /* 入れる・動かす前の確認（2026-11-30 ユーザー：同じ機械を同じ時間帯にほかへ入れようとしたら警告。理由があって重ねることもあるので入れることはできる）。
    before＝直す前の予約（前から重なっていて、重なり方が変わらなければ聞かない）。true＝入れてよい */
 function dupOk(v, before) {
@@ -555,22 +669,30 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
     }
     if (shut) return;
     const list = by[n], st = siteOf(n), L = laneRows(list), nM = new Set(list.map(r => r.機械)).size;
-    const ws = wishBy[n] || [], W = wishLevels(ws, from, dw, true), off = W.n * WO();   // 使いたいの印の分だけ上を空ける（行＝機械と同じ）
+    /* 使いたいの印は、申し入れのあった機械の棒のすぐ上に出す（2026-11-30 ユーザー）。その棒の段の上だけ、印の段の分を空ける */
+    const ws = wishBy[n] || [], wRes = w => list.find(x => x.機械 === w.機械 && x.区分 === w.区分 && overlap(x, w)) || list.find(x => x.機械 === w.機械 && x.区分 === w.区分);
+    const byLn = {}, lv = {}, gap = {};
+    ws.forEach(w => { const r = wRes(w); (byLn[r ? L.at[r.id] : 0] ||= []).push(w); });
+    Object.entries(byLn).forEach(([i, a]) => { const W = wishLevels(a, from, dw, true); Object.assign(lv, W.lv); gap[i] = W.n * WO(); });
+    const lnTop = []; let H = 0;
+    for (let i = 0; i <= L.n; i++) { H += gap[i] || 0; lnTop[i] = H; H += rh; }   // L.n 番目＝いちばん下の空き行
+    const off = 0;
     const sub = [st.コード, st.元請].filter(Boolean).join("　");
     h.push(`<div class="mach site" data-site="${esc(n)}"><div class="mh">
       <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台")}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span>${st.既定区分 ? `<span class="sp2 dk${st.既定区分 === "夜" ? " n" : ""}" title="予約を入れるとき最初に押されている昼・夜（右クリックで変えられます）">既定 ${st.既定区分 === "夜" ? "☾夜" : "☀昼"}</span>` : ""}</div>
-      <div class="lks"><div class="lk" style="height:${(L.n + 1) * rh + off}px;padding-top:${off}px" title="この期間に使う機械の数">${nM}台</div></div>
-    </div><div class="lanes"><div class="cells scells${off ? " hw" : ""}" data-site="${esc(n)}" data-off="${off}" style="width:${N * dw}px;height:${(L.n + 1) * rh + off}px">` +
+      <div class="lks"><div class="lk" style="height:${H}px" title="この期間に使う機械の数">${nM}台</div></div>
+    </div><div class="lanes"><div class="cells scells" data-site="${esc(n)}" data-off="${off}" style="width:${N * dw}px;height:${H}px">` +
       /* いちばん下に空き行を1つ（2026-11-30 ユーザー：機械の入っている日には線を引けない → 下の空き行をなぞって機械を足す。足すと、またその下に空き行） */
-      `<div class="addrow" style="top:${off + L.n * rh}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
+      `<div class="addrow" style="top:${lnTop[L.n]}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
     /* 昼夜（2026-11-30 ユーザー：同じ機械を昼も夜も使う現場は、持ち帰りを忘れないように印）＝同じ現場・同じ機械の、もう一方の区分の予約と同じ日に使う */
     const dnSet = new Set();
     list.forEach(r => list.forEach(o => { if (o.機械 === r.機械 && o.区分 !== r.区分 && overlap(o, r)) {
       for (let k = (r.開始 > o.開始 ? r.開始 : o.開始), e = (r.終了 < o.終了 ? r.終了 : o.終了); k <= e; k = dayAdd(k, 1)) if (works(r, k) && works(o, k)) { dnSet.add(r.id); break; } } }));
-    list.forEach(r => h.push(barHtml(r, from, N, dw, rh, L.at[r.id], bad.has(r.id), off, true, dnSet.has(r.id))));
-    /* 点線の帯は、申し入れのあった機械の棒の段に合わせる（その現場の、その機械・昼夜の予約の段） */
-    ws.forEach(w => { const r = list.find(x => x.機械 === w.機械 && x.区分 === w.区分 && overlap(x, w)) || list.find(x => x.機械 === w.機械 && x.区分 === w.区分);
-      h.push(wishHtml(w, from, N, dw, off, { top: off + (r ? L.at[r.id] : 0) * rh, who: true, lv: W.lv[w.id] })); });
+    list.forEach(r => h.push(barHtml(r, from, N, dw, rh, 0, bad.has(r.id), lnTop[L.at[r.id]], true, dnSet.has(r.id))));
+    cmtsOf(null, null, n, from, N).forEach(c => { const r = cmtRes(c, list); if (r) h.push(cmtHtml(c, from, dw, lnTop[L.at[r.id]] + 2)); });
+    /* 点線の帯はその機械の棒の段、印はそのすぐ上（空けた所） */
+    ws.forEach(w => { const r = wRes(w), i = r ? L.at[r.id] : 0;
+      h.push(wishHtml(w, from, N, dw, 0, { top: lnTop[i], who: true, lv: lv[w.id], pt: lnTop[i] - (gap[i] || 0) })); });
     h.push(`</div></div></div>`);
   });
 }
@@ -621,6 +743,7 @@ function renderChart() {
   const ms = shownMachines();
   const inRange = D.予約.filter(r => r.開始 <= to && r.終了 >= from);
   const bad = conflictSet(inRange);
+  showNk();   // 工程に無い日の機械（線の「工程外」の札と上の帯）
   const byLane = {};
   inRange.forEach(r => (byLane[r.機械 + "|" + r.区分] ||= []).push(r));
   const wishByLane = {};
@@ -692,6 +815,7 @@ function renderChart() {
         }
       }
       l.list.forEach(r => h.push(barHtml(r, from, N, dw, rh, l.at[r.id], bad.has(r.id), l.off)));
+      cmtsOf(m.id, l.k, null, from, N).forEach(c => { const r = cmtRes(c, l.list); h.push(cmtHtml(c, from, dw, r ? l.at[r.id] * rh + 2 + l.off : l.off + 2)); });
       l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off, { lv: l.lv[w.id] })));
       h.push(`</div>`);
     });
@@ -702,7 +826,7 @@ function renderChart() {
   el.style.width = `calc(var(--nw) + var(--kw) + ${N * dw}px)`;
   labelFit();
   drawFlow();
-  showWishCount();
+  showWishCount(); showCmtCount();
   const nBad = bad.size;
   $("warn").textContent = nBad ? `⚠ 二重の予約（台数を超える予約） ${nBad}本` : "";
   $("warn").title = nBad ? "押すと最初の場所へ" : "";
@@ -734,7 +858,7 @@ function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false, dn = fa
   if (S.focus && r.現場 !== S.focus) cls.push("dim");
   const what = bySite ? (r.区分 === "夜" ? "☾" : "") + esc(mLabel(machine(r.機械))) : esc(r.現場);   // 行＝現場のときは棒に機械名（夜は ☾）
   return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2 + off}px;background-color:${color};--c:${color}">` +
-    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
+    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${NK.has(r.id) ? `<b class="tk nk">工程外</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
 }
 /* 線の字（2026-10-28 ユーザー）
    ①線の開始日が画面の左（機械名の列の下）に隠れているときは、字を見えている所まで右へ逃がす（スクロールのたびに labelShift）。
@@ -809,7 +933,8 @@ const barTip = r => {
   const m = machine(r.機械), n = workDays(r);
   const c = isBill(r) ? costOf(r) : null;
   const cf = overOf(r), oth = D.予約.filter(o => o.機械 === r.機械 && o.区分 !== r.区分 && o.現場 === r.現場 && overlap(o, r));
-  return (cf.length ? `⚠ 重複：同じ日に ${cf.join("、")}\n` : "") + (oth.length ? `昼夜：この現場で${r.区分 === "昼" ? "夜" : "昼"}も使う（${oth.map(o => md(o.開始) + "〜" + md(o.終了)).join("、")}）持ち帰りに注意\n` : "") +
+  const nk = noKotei(r, todayKey());
+  return (cf.length ? `⚠ 重複：同じ日に ${cf.join("、")}\n` : "") + (nk.length ? `⚠ 工程外：工程表で工程が無い日 ${spanText(nk.slice())}\n` : "") + (oth.length ? `昼夜：この現場で${r.区分 === "昼" ? "夜" : "昼"}も使う（${oth.map(o => md(o.開始) + "〜" + md(o.終了)).join("、")}）持ち帰りに注意\n` : "") +
     `${r.現場}（${siteOf(r.現場).種類}）${r.積置き?.現場 ? `\n積置き：${r.積置き.現場}（積置き中の請求 ${r.積置き.請求 ? "する" : "しない"}）` : ""}${r.状態 === "仮" ? "　仮" : ""}\n${mLabel(m)}　${r.区分}${(r.台数 || 1) > 1 ? "　" + r.台数 + "台" : ""}\n${md(r.開始)}〜${md(r.終了)}　使う日 ${n}日` +
     (c ? `\n${METHODS[c.meth]}　${costText(c)}${c.amt != null ? "＝" + yen(c.amt) + "円" : ""}${variantsOf(m).length ? "　単価表：" + noteLabel(resItem(r, m)) : ""}` : "") +
     `（平日${r.土 ? "・土" : ""}${r.日祝 ? "・日祝" : ""}）${r.休み.length ? `\n使わない日：${spanText(r.休み.slice())}` : ""}${r.未使用.length ? `\n使わなかった（申告）：${spanText(r.未使用.slice())}` : ""}${r.メモ ? "\n" + r.メモ : ""}` +
@@ -832,7 +957,7 @@ function dayIndexAt(cells, x) {   // 拡大・縮小していても合うよう�
 
 $("chart").addEventListener("pointerdown", e => {
   hideCtx();
-  if (e.target.closest(".wpin")) return;   // 吹き出しの印は下の click で開く
+  if (e.target.closest(".wpin, .cmt")) return;   // 吹き出し・コメントの印は下の click で開く
   const cells = e.target.closest(".cells");
   if (!cells || e.button !== 0) return;
   const barEl = e.target.closest(".bar");
@@ -921,7 +1046,7 @@ function dragEnd(g) {
     trimDays(x);
   };
   const after = JSON.parse(JSON.stringify(r)); chg(after);
-  if (!dupOk(after, r)) { renderChart(); return; }   // やめたら元の場所に戻す
+  if (!dupOk(after, r) || !koteiOk(after, r)) { renderChart(); return; }   // やめたら元の場所に戻す
   commit(d => {
     const x = d.予約.find(y => y.id === r.id);
     chg(x); stamp(x);
@@ -937,7 +1062,7 @@ $("chart").addEventListener("touchstart", e => {
   lastTouch = Date.now();
   if (e.touches.length !== 1) { touchCancel(); return; }
   const t = e.touches[0], cells = e.target.closest?.(".cells");
-  if (!cells || e.target.closest?.(".wpin")) { T = null; return; }
+  if (!cells || e.target.closest?.(".wpin, .cmt")) { T = null; return; }
   hideCtx(); hideTip();
   const b = barOf(e.target), x = t.clientX, y = t.clientY;
   T = { x0: x, y0: y, x, y, cells, b, d0: dayIndexAt(cells, x), mode: null };
@@ -1008,7 +1133,7 @@ $("chart").addEventListener("touchcancel", touchCancel);
 $("chart").addEventListener("dblclick", e => {
   if ($("dRes").open || Date.now() - lastTouch < 800) return;   // 指のダブルタップは上の touch で済んでいる
   const t = document.elementFromPoint(e.clientX, e.clientY);   // 押している間は #chart に捕まえているので、下の要素を取り直す
-  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin")) return;
+  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin, .cmt")) return;
   const barEl = t.closest(".bar"), r = barEl && D.予約.find(x => x.id === barEl.dataset.id);
   if (r) { openRes(r); return; }
   const k = rangeDays()[dayIndexAt(cells, e.clientX)];
@@ -1029,7 +1154,7 @@ function quickAdd(m, k, a, b) {
   const site = S.paint.trim();
   const id = newId("r");
   const t = { id, 機械: m, 区分: k, 開始: a, 終了: b, 土: a === b && isSat(a), 日祝: a === b && isSunHol(a), 休み: [], 出勤: [], 未使用: [] };
-  if (!dupOk(t)) return;
+  if (!dupOk(t) || !koteiOk({ ...t, 現場: site })) return;
   commit(d => {
     ensureSite(d, site);
     const r = { id, 機械: m, 区分: k, 現場: site, 開始: a, 終了: b, 土: false, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "" };
@@ -1053,10 +1178,11 @@ const hideTip = () => { $("tip").hidden = true; };
 /* 右クリックのメニュー */
 $("chart").addEventListener("contextmenu", e => {
   if (Date.now() - lastTouch < 800) { e.preventDefault(); return; }   // 指の長押し（Android）は上の touch の処理
-  if (e.target.closest(".wpin")) { e.preventDefault(); return; }
+  if (e.target.closest(".wpin, .cmt")) { e.preventDefault(); return; }
   chartMenu(e);
 });
-$("chart").addEventListener("click", e => { const p = e.target.closest(".wpin"); if (p) { e.stopPropagation(); openWish(p.dataset.w, p); } });
+$("chart").addEventListener("click", e => { const p = e.target.closest(".wpin"); if (p) { e.stopPropagation(); openWish(p.dataset.w, p); return; }
+  const c = e.target.closest(".cmt"); if (c) { e.stopPropagation(); openCmt(c.dataset.c, c); } });
 /* 指：選んである線をもう1回タップしたときも、このメニュー（2026-10-28 ユーザー） */
 function chartMenu(e) {
   const cells = e.target.closest(".cells"); if (!cells) return;
@@ -1076,6 +1202,7 @@ function chartMenu(e) {
     } else items.push([md(k) + " も使う予定にする", ch(x => togglePlan(x, k))]);
     items.push(["使う日をカレンダーで選ぶ…", () => openRes(r)]);
     items.push([r.交渉 ? "特別単価（交渉の結果）を直す…" : "特別単価（交渉の結果）を入れる…", () => openRes(r, {}, true)]);
+    items.push(["📝 " + md(k) + " にコメントを付ける…", () => openCmtNew(r, k)]);
     if (siteOf(r.現場).種類 !== "置場") items.push(["💬 この機械を使いたい（申し入れ）…", () => openWishReq(r, k), "w"]);
     const nid = newId("r");
     if (k > r.開始) items.push([md(k) + " から後を別の予約に分ける", () => commit(d => {
@@ -1108,6 +1235,102 @@ function showCtx(x, y, items) {
 }
 const hideCtx = () => { $("ctx").hidden = true; };
 document.addEventListener("pointerdown", e => { if (!e.target.closest("#ctx")) hideCtx(); });
+
+/* ---------- コメント（2026-11-30 ユーザー：使いたい とは別に、線にコメントを付けたい。例：明日の朝早く積込むので、荷物を降ろしておいてください） ----------
+   D.コメント：[{ id, 機械, 区分, 現場, 日, 人, 作成, 済, やり取り:[{人, 時刻, 文}] }]。予約とは別に持つ（Excel から作り直して予約の id が変わっても残る）。Excel には書かない。
+   付ける：線の右クリック（指は選んだ線をもう1回タップ）→「📝 コメントを付ける」。線のその日に 📝 の印（右上）。押すと吹き出し（返事・済にする・消す）。
+   上の帯に「📝 コメント n件」＝済んでいないもの。押すと一覧 */
+const cmtsOf = (mid, kb, site, from, N) => { const to = dayAdd(from, N - 1); return (D.コメント || []).filter(c => c.日 >= from && c.日 <= to && (mid == null || c.機械 === mid) && (kb == null || c.区分 === kb) && (site == null || c.現場 === site)); };
+const cmtRes = (c, list) => list.find(r => r.機械 === c.機械 && r.区分 === c.区分 && r.開始 <= c.日 && c.日 <= r.終了 && (!c.現場 || r.現場 === c.現場)) || list.find(r => r.機械 === c.機械 && r.区分 === c.区分 && r.開始 <= c.日 && c.日 <= r.終了);
+function cmtHtml(c, from, dw, top) {
+  const i = dayDiff(from, c.日), n = c.やり取り.length, f = c.やり取り[0] || {};
+  const tip = `📝 ${md(c.日)} ${c.現場}　${mLabel(machine(c.機械))}（${c.区分}）${c.済 ? "　済" : ""}\n${f.人 || ""}：${f.文 || ""}${n > 1 ? `\n（ほか返事 ${n - 1}件）` : ""}`;
+  return `<div class="cmt${c.済 ? " done" : ""}${CB2.id === c.id ? " on" : ""}" data-c="${c.id}" title="${esc(tip)}" style="left:${i * dw + dw - 15}px;top:${top - 8}px">${c.済 ? "✓" : "📝"}${n > 1 ? `<s>${n}</s>` : ""}</div>`;
+}
+function showCmtCount() {
+  const n = (D.コメント || []).filter(c => !c.済).length;
+  $("cmtN").textContent = n ? `📝 コメント ${n}件` : "";
+  if (!$("cList").hidden) openCmtList();
+}
+/* 付ける小窓 */
+let cmtFor = null;
+function openCmtNew(r, k) {
+  hideTip(); hideCtx(); cmtFor = r;
+  $("cNow").innerHTML = `機械：<b>${esc(mLabel(machine(r.機械)))}</b>（${r.区分}）<br>現場：<b>${esc(r.現場)}</b>　予約 ${md(r.開始)}〜${md(r.終了)}`;
+  $("cDay").value = k && k >= r.開始 && k <= r.終了 ? k : r.開始; $("cDay").min = r.開始; $("cDay").max = r.終了;
+  $("cWho").value = me.name === "試し" ? "" : me.name; $("cMsg").value = ""; $("cWarn").textContent = "";
+  showDialog($("dCmt"));
+  setTimeout(() => $("cMsg").focus(), 30);
+}
+$("cCancel").onclick = () => $("dCmt").close();
+$("cSave").onclick = () => {
+  const k = $("cDay").value, who = $("cWho").value.trim(), msg = $("cMsg").value.trim(), r = cmtFor;
+  const warn = !k ? "日付を入れてください" : !msg ? "コメントを書いてください" : !who ? "書く人を入れてください" : "";
+  if (warn) { $("cWarn").textContent = warn; return; }
+  const id = newId("c"), c = { id, 機械: r.機械, 区分: r.区分, 現場: r.現場, 日: k, 人: who, 作成: new Date().toLocaleString("ja-JP"), 済: false, やり取り: [{ 人: who, 時刻: nowText(), 文: msg }] };
+  $("dCmt").close();
+  commit(d => { d.コメント = d.コメント || []; d.コメント.push(JSON.parse(JSON.stringify(c))); });
+  requestAnimationFrame(() => openCmt(id));
+};
+/* 吹き出し（ハンドルで動かす・閉じるはボタンだけ） */
+const CB2 = { id: null };
+function openCmt(id, pin) {
+  CB2.id = id; const b = $("cbub"); b.hidden = false;
+  renderCmt();
+  const p = pin || document.querySelector(`#chart .cmt[data-c="${id}"]`), rc = p?.getBoundingClientRect();
+  const x = rc ? rc.left - 10 : (innerWidth - b.offsetWidth) / 2, y = rc ? rc.bottom + 6 : 120;
+  b.style.left = Math.max(6, Math.min(x, innerWidth - b.offsetWidth - 6)) + "px";
+  b.style.top = Math.max(6, Math.min(y, innerHeight - b.offsetHeight - 6)) + "px";
+  document.querySelectorAll("#chart .cmt.on").forEach(x => x.classList.remove("on")); p?.classList.add("on");
+}
+function closeCmt() { CB2.id = null; $("cbub").hidden = true; document.querySelectorAll("#chart .cmt.on").forEach(x => x.classList.remove("on")); }
+function renderCmt() {
+  if (!CB2.id) return;
+  const b = $("cbub"), c = (D.コメント || []).find(x => x.id === CB2.id);
+  if (!c) { closeCmt(); return; }
+  const typed = $("cbIn")?.value || "";
+  b.innerHTML = `<div class="wbh"><b>📝 ${md(c.日)}（${WD[dayDow(c.日)]}）${esc(c.現場)}</b><button type="button" class="sub" data-a="x">閉じる</button></div>
+    <div class="wbb"><div class="wreq"><span class="k">機械</span>${esc(mLabel(machine(c.機械)))}（${c.区分}）<br><span class="k">状態</span><b>${c.済 ? "済" : "まだ"}</b></div>
+      ${c.やり取り.map(x => `<div class="wmsg${nm(x.人) === nm(c.人) ? " me" : ""}"><div class="who">${esc(x.人)}　${esc(x.時刻)}</div>${esc(x.文)}</div>`).join("")}</div>
+    <div class="wbf"><input id="cbIn" placeholder="返事を書く（例：降ろしておきました）" value="${esc(typed)}"><button type="button" data-a="send">送る</button></div>
+    <div class="wbf"><button type="button" data-a="done" class="${c.済 ? "sub" : ""}">${c.済 ? "まだに戻す" : "✓ 済にする"}</button><span style="flex:1"></span><button type="button" class="danger" data-a="del">消す</button></div>`;
+  const q = a => b.querySelector(`[data-a=${a}]`), id = c.id;
+  const upd = fn => commit(d => { const x = (d.コメント || []).find(y => y.id === id); if (x) fn(x); });
+  q("x").onclick = closeCmt;
+  q("send").onclick = () => { const v = $("cbIn").value.trim(); if (!v) return; $("cbIn").value = ""; const t = nowText(), by = me.name; upd(x => x.やり取り.push({ 人: by, 時刻: t, 文: v })); };
+  $("cbIn").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); q("send").click(); } };
+  q("done").onclick = () => { const on = !c.済, t = nowText(), by = me.name; upd(x => { x.済 = on; x.やり取り.push({ 人: by, 時刻: t, 文: on ? "（済にしました）" : "（まだに戻しました）" }); }); };
+  q("del").onclick = () => { if (!confirm(`このコメント（${md(c.日)} ${c.現場}）を消します。返事も消えます（元に戻すで戻せます）。よろしいですか？`)) return; closeCmt(); commit(d => { d.コメント = (d.コメント || []).filter(x => x.id !== id); }); };
+  const rc = b.getBoundingClientRect(); if (rc.bottom > innerHeight - 6) b.style.top = Math.max(6, innerHeight - 6 - rc.height) + "px";
+}
+/* 一覧（上の帯の「📝 コメント n件」） */
+function openCmtList() {
+  const L = (D.コメント || []).filter(c => !c.済).sort((a, b) => a.日 < b.日 ? -1 : a.日 > b.日 ? 1 : 0), box = $("cList");
+  if (!L.length) { box.hidden = true; return; }
+  box.innerHTML = `<div class="mfh"><b>📝 済んでいないコメント（${L.length}件）</b><span style="flex:1"></span><button type="button" class="sub" data-x>閉じる</button></div><table class="t">` +
+    L.map(c => `<tr><td class="n">${md(c.日)}（${WD[dayDow(c.日)]}）</td><td><b>${esc(c.現場)}</b><br>${esc(mLabel(machine(c.機械)))}（${c.区分}）</td>
+      <td>${esc(c.やり取り[0]?.人 || "")}：${esc(c.やり取り[0]?.文 || "")}${c.やり取り.length > 1 ? `<br><small>返事 ${c.やり取り.length - 1}件</small>` : ""}</td>
+      <td><button type="button" class="sub" data-see="${c.id}">表で見る</button></td></tr>`).join("") + `</table>`;
+  box.hidden = false;
+  const r = $("cmtN").getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(r.left, innerWidth - box.offsetWidth - 4)) + "px"; box.style.top = r.bottom + 4 + "px";
+}
+$("cmtN").onclick = () => { if ($("cList").hidden) openCmtList(); else $("cList").hidden = true; };
+$("cList").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.x != null) { $("cList").hidden = true; return; }
+  const c = (D.コメント || []).find(x => x.id === t.dataset.see); if (!c) return;
+  $("cList").hidden = true;
+  if (c.日 < S.from || c.日 > rangeEnd()) S.from = dayAdd(c.日, -((dayDow(c.日) + 6) % 7));
+  const m = machine(c.機械); if (m && S.fold) { delete S.fold[catOf(m)]; delete S.fold["§" + (siteOf(c.現場).種類 || "現場")]; }
+  if (S.mid && S.mid !== c.機械) S.mid = "";
+  if (S.cat && m && catOf(m) !== S.cat) S.cat = "";
+  saveView(); setTab("chart");
+  requestAnimationFrame(() => { const p = document.querySelector(`#chart .cmt[data-c="${c.id}"]`); if (!p) { openCmt(c.id); return; }
+    p.scrollIntoView({ block: "center", inline: "center" }); setTimeout(() => openCmt(c.id, p), 50); });
+});
+document.addEventListener("pointerdown", e => { if (!$("cList").hidden && !e.target.closest("#cList, #cmtN")) $("cList").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cList").hidden) $("cList").hidden = true; });
 
 /* ---------- 使いたい（申し入れ）（2026-11-27 ユーザー） ----------
    予定の入っている機械を、ほかの現場で使いたいとき、線の右クリック（指は選んだ線をもう1回タップ）→「この機械を使いたい（申し入れ）」。
@@ -1147,7 +1370,7 @@ function wishHtml(w, from, N, dw, off, o = {}) {   // o.top＝点線の帯の上
   const who = mLabel(machine(w.機械)) + "・" + w.区分;
   const tip = `${w.現場} が使いたい　${md(w.開始)}〜${md(w.終了)}（${w.状態}）\n${who}\n${w.人}：${w.やり取り[0]?.文 || ""}`;
   return `<div class="wband${fin ? " fin" : ""}" style="--c:${c};left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${o.top ?? off}px;height:${RH()}px"></div>` +
-    `<div class="wpin${fin ? " fin" : ""}${w.状態 === "譲る" ? " ok" : ""}${WB.id === w.id ? " on" : ""}" data-w="${w.id}" title="${esc(tip)}" style="--c:${c};left:${s * dw + 2}px;top:${(o.lv || 0) * WO()}px">💬 ${esc(w.現場)}${o.who ? `<small>←${esc(who)}</small>` : ""}<span>${wishState(w)}</span></div>`;
+    `<div class="wpin${fin ? " fin" : ""}${w.状態 === "譲る" ? " ok" : ""}${WB.id === w.id ? " on" : ""}" data-w="${w.id}" title="${esc(tip)}" style="--c:${c};left:${s * dw + 2}px;top:${(o.pt || 0) + (o.lv || 0) * WO()}px">💬 ${esc(w.現場)}${o.who ? `<small>←${esc(who)}</small>` : ""}<span>${wishState(w)}</span></div>`;
 }
 function showWishCount() {
   const n = (D.使いたい || []).filter(w => w.状態 === "相談中").length;
@@ -1294,6 +1517,7 @@ function dragByHandle(box, handleSel, onMove) {
   });
 }
 dragByHandle($("wbub"), ".wbh");
+dragByHandle($("cbub"), ".wbh");
 $("wbub").addEventListener("wheel", e => { const s = e.target.closest(".wbb"); if (!s || s.scrollHeight <= s.clientHeight ||
   (e.deltaY < 0 && s.scrollTop <= 0) || (e.deltaY > 0 && s.scrollTop + s.clientHeight >= s.scrollHeight - 1)) e.preventDefault(); }, { passive: false });
 /* 小窓（dialog）もハンドル（見出しの帯）で動かせるように（フォームの共通ルール）。動かした小窓は fitOne で位置を戻さない。閉じたら元の位置 */
@@ -1415,7 +1639,8 @@ function openRes(r, init = {}, ng = false) {
   resInfo();
   showDialog($("dRes"));
   if (ng) setTimeout(() => { $("rNgBox").scrollIntoView({ block: "nearest" }); $("rNgP").focus(); }, 30);
-  else if (!matchMedia("(any-pointer: coarse)").matches) setTimeout(() => (r ? $("rSite") : $("rSite").value ? $("rTo") : $("rSite")).focus(), 30);
+  /* 直すときは行き先の欄に入力を移さない（2026-11-30 ユーザー：予約を直すを開くと、行き先の候補の一覧が開いていて邪魔。欄に入ると一覧が開くため） */
+  else if (!r && !matchMedia("(any-pointer: coarse)").matches) setTimeout(() => ($("rSite").value ? $("rTo") : $("rSite")).focus(), 30);
 }
 const NG_WHO = "田村";   // 機材センター長
 function ngValue() {
@@ -1512,6 +1737,7 @@ $("rSave").onclick = () => {
   if (v.積置き?.請求 && !v.積置き.現場) { alert("積置き中に請求する現場を選んでください"); $("rTkS").focus(); return; }
   if (v.積置き?.現場 && !isReal(v.積置き.現場)) { alert("「" + v.積置き.現場 + "」は登録してある現場ではありません。現場を選んでください（無ければ先に「機械・現場」で登録）"); $("rTkS").focus(); return; }
   if (!dupOk(v, editing && D.予約.find(y => y.id === editing))) return;   // 重複の確認（やめたら小窓に戻る）
+  if (!koteiOk(v, editing && D.予約.find(y => y.id === editing))) return;   // 工程の無い日の確認
   if (!D.現場.some(s => s.名前 === v.現場) && !kindGuess(v.現場) && !isSvc($("rSite").value.trim())) {   // まだ無い現場 → 先に登録（登録したら予約と一緒に保存。やめたら予約の小窓に戻る）
     openSite(v.現場, x => { v.現場 = x.名前; saveRes(v, x); }, null, "行き先の「" + v.現場 + "」はまだ登録されていない現場です。わかる所を入れて登録してください（あとから「機械・現場」でも直せます）。");
     return;
@@ -2035,7 +2261,7 @@ function renderAll() {
   else if (S.tab === "sum") renderSum();
   else if (S.tab === "bill") { if (window.renderBill) renderBill(); }   // 請求書（bill.js。2026-11-13）
   else renderMaster();
-  renderWish();
+  renderWish(); renderCmt();
 }
 
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
@@ -2260,11 +2486,12 @@ async function start() {
   }
   $("loading").hidden = true;
   ready = true; showSync();
-  loadGenba();
+  loadGenba(); loadKotei();
   setTab(S.tab);
   setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
   setInterval(() => { if (!document.hidden) { loadPrices(); loadGenba(); } }, 5 * 60 * 1000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { pull(); checkVersion(); } });
+  setInterval(() => { if (!document.hidden) loadKotei(); }, 2 * 60 * 1000);   // 工程表の変更を2分ごとに見る
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { pull(); checkVersion(); loadKotei(); } });
 }
 start();
 

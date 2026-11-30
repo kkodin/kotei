@@ -12,11 +12,11 @@
 <meta name="theme-color" content="#1f4e79">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自社機械">
-<link rel="stylesheet" href="app.css?v=Vr001 11/30 21:45">
+<link rel="stylesheet" href="app.css?v=Vr001 11/30 22:02">
 </head>
 <body>
 <header>
-  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/30 21:45</small></h1>
+  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/30 22:02</small></h1>
   <!-- 左上のタイトルを押すと、アプリを切り替えるプルダウン（2026-11-17 ユーザー。common/appmenu.js。帯の移動ボタンはやめた） -->
 
   <nav id="tabs">
@@ -57,6 +57,8 @@
   <label class="chartOnly">現場を目立たせる <select id="vFocus"><option value="">―</option></select></label>
   <span class="sp"></span>
   <span id="wishN" class="chartOnly" title="押すと 集計 →「使いたい」の一覧"></span>
+  <span id="cmtN" class="chartOnly" title="済んでいないコメント。押すと一覧"></span>
+  <span id="nkN" class="chartOnly" title="工程表で工程の無い日に入っている機械の予定。押すと一覧"></span>
   <span id="warn"></span>
 </div>
 
@@ -76,7 +78,7 @@
 </main>
 
 <div id="legend"></div>
-<div id="mfilt" hidden></div>
+<div id="mfilt" hidden></div><div id="nkBox" hidden></div>
 <datalist id="siteList"></datalist><datalist id="svcList"></datalist><datalist id="realList"></datalist>
 
 <!-- 予約の小窓 -->
@@ -197,16 +199,36 @@
   </form>
 </dialog>
 <div id="wbub" hidden></div>
+<dialog id="dCmt">
+  <form method="dialog" autocomplete="off">
+    <div class="dhead">
+      <h3 tabindex="-1" autofocus>📝 コメントを付ける</h3>
+      <button type="button" class="sub" id="cCancel">やめる</button>
+      <button type="button" id="cSave">付ける</button>
+    </div>
+    <div class="dbody">
+    <p id="cNow" class="wnow"></p>
+    <div class="grid">
+      <label>日付</label><span><input type="date" id="cDay"></span>
+      <label>書く人</label><input id="cWho" size="10">
+      <label>コメント</label><textarea id="cMsg" rows="3" placeholder="例：明日の朝早く積込むので、荷物を降ろしておいてください"></textarea>
+    </div>
+    <p class="note">線のその日に 📝 の印が付きます。押すと読めて、返事・済にする・消す ができます。</p>
+    <div id="cWarn" class="warnText"></div>
+    </div>
+  </form>
+</dialog>
+<div id="cbub" hidden></div><div id="cList" hidden></div>
 
 <div id="ctx" hidden></div>
 <div id="tip" hidden></div>
 <div id="toast" hidden></div>
 
 <script src="lib/msal-browser.min.js"></script>
-<script src="config.js?v=Vr001 11/30 21:45"></script>
-<script src="app.js?v=Vr001 11/30 21:45"></script>
-<script src="excel.js?v=Vr001 11/30 21:45"></script>
-<script src="bill.js?v=Vr001 11/30 21:45"></script>
+<script src="config.js?v=Vr001 11/30 22:02"></script>
+<script src="app.js?v=Vr001 11/30 22:02"></script>
+<script src="excel.js?v=Vr001 11/30 22:02"></script>
+<script src="bill.js?v=Vr001 11/30 22:02"></script>
 <script src="../common/appmenu.js"></script>
 </body>
 </html>

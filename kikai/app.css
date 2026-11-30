@@ -507,3 +507,28 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 /* 行＝現場のいちばん下の空き行（2026-11-30） */
 .scells .addrow { position: absolute; left: 0; right: 0; border-top: 1px dashed #c9d1db; pointer-events: none; }
 .scells .addrow span { position: sticky; left: calc(var(--nw) + var(--kw) + 6px); display: inline-block; margin-left: 6px; font-size: calc(10.5px * var(--fs, 1)); line-height: var(--rh); color: #9aa5b1; }
+/* 工程との連動（2026-11-30）：線の「工程外」の札・上の帯・一覧 */
+.bar .tk.nk { background: #fff3c4; color: #8a5a00; outline: 1px solid #e0a800; }
+#nkN { color: #b26a00; font-weight: 700; cursor: pointer; }
+#nkBox { position: fixed; z-index: 70; background: #fff; border: 1px solid #889; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 8px 10px 10px; width: min(760px, calc(100vw - 8px)); max-height: 70vh; overflow: auto; overscroll-behavior: contain; }
+#nkBox[hidden] { display: none; }
+#nkBox .mfh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#nkBox .mfh .note { flex: 1; }
+#nkBox td { padding: 4px 6px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
+#nkBox .w { color: #b26a00; }
+/* コメント（2026-11-30）：線のその日の右上の 📝 の印・吹き出し・一覧 */
+.cmt { position: absolute; z-index: 6; width: 17px; height: 17px; border-radius: 50%; background: #fff; border: 1.5px solid #e0a800; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+  font-size: 10px; line-height: 15px; text-align: center; cursor: pointer; user-select: none; }
+.cmt s { position: absolute; right: -6px; top: -6px; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; background: #d50000; color: #fff; font-size: 8.5px; line-height: 11px; text-decoration: none; }
+.cmt.done { opacity: .5; border-color: #3f9a45; color: #3f9a45; font-weight: 700; }
+.cmt.on { outline: 2px solid #ffeb3b; }
+#cbub { position: fixed; z-index: 45; width: min(340px, calc(100vw - 12px)); background: #fff; border: 2px solid #e0a800; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; flex-direction: column; max-height: 70vh; }
+#cbub[hidden] { display: none; }
+#cmtN { color: #8a5a00; font-weight: 700; cursor: pointer; }
+#cList { position: fixed; z-index: 70; background: #fff; border: 1px solid #889; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 8px 10px 10px; width: min(680px, calc(100vw - 8px)); max-height: 70vh; overflow: auto; overscroll-behavior: contain; }
+#cList[hidden] { display: none; }
+#cList .mfh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#cList td { padding: 4px 6px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
+@media print { #cbub, .cmt { display: none !important; } }
+#cbub { --c: #e0a800; }
+#cbub .wmsg.me { background: #fff6d6; }
