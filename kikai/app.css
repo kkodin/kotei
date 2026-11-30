@@ -477,3 +477,8 @@ input[type=date],input[type=month],input[type=time],input[type=datetime-local],i
 .mname .sw { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .bar.nb { box-shadow: inset 0 -3px 0 rgba(10, 20, 70, .55); }
 .mach.site .lk { white-space: nowrap; font-size: calc(10px * var(--fs, 1)); letter-spacing: -.03em; }
+.wpin small { font-weight: 400; color: #555; margin-left: 3px; font-size: .92em; }   /* 行＝現場：どの機械への申し入れか */
+/* 札：重複（赤・2026-11-30）・昼夜（行＝現場：同じ機械を昼も夜も） */
+.bar .tk.dup { background: #d50000; color: #fff; }
+.bar.conf .lbl::after { content: ""; }
+.bar .tk.dn { background: #fff; color: #6a1b9a; outline: 1px solid #6a1b9a; }
