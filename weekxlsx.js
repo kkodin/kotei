@@ -11,7 +11,7 @@
    - 記事の右（AA〜AJ）は自由に書く欄。下の補助（日付・「休」・曜日・始まりの日）は F〜Z の3週分（「休」を選ぶ／消すとその列の灰色が付く／消える）
    ライブラリは使わず、OOXML を文字で組んで無圧縮の zip にする（app.js の関数・値を使う） */
 
-const XL_COLORS = { 黒: "FF000000", 青: "FF0070C0", 赤: "FFFF0000", 緑: "FF00A040", 黄: "FFFFC000", 橙: "FFFF7F00", 紫: "FF7030A0", 茶: "FF8D6E63", 灰: "FF8A96A3" };
+const XL_COLORS = { 黒: "FF000000", 青: "FF0070C0", 赤: "FFFF0000", 緑: "FF00A040", 黄: "FFFFC000", 橙: "FFEF7D1A", 紫: "FF7030A0", 茶: "FF8D6E63", 紺: "FF2B3F86" };   // 2026-11-30 灰→紺（昼＝橙・夜＝紺に統一）
 const XL_DAYS = 21;                 // 列 F〜Z（月曜から3週間）
 const XL_FIRST = 6;                 // F 列
 const XL_RIGHT = 36;                // AJ 列（AA〜AJ は地図・ロゴ・担当・自由欄）
@@ -132,7 +132,7 @@ function xlSheet(s, mon, pics, mono) {
     const name = (b.作業 || (ln ? laneWork(ln) : "") || "（作業）") + (ln && isNight(ln) ? "\n(夜間)" : hasNight ? "\n(昼間)" : "");
     let it = byKey[name];
     if (!it) { it = byKey[name] = { name, on: {} }; items.push(it); }
-    days.forEach(k => { if (k >= b.開始 && k <= b.終了 && barWorks(ln, b, k)) it.on[k] = mono ? "黒" : (b.色 || "青"); });
+    days.forEach(k => { if (k >= b.開始 && k <= b.終了 && barWorks(ln, b, k)) it.on[k] = mono ? "黒" : (isNight(ln) ? "紺" : "橙"); });
   }
   const nItems = Math.max(XL_ITEMS, items.length);
   // 行の位置

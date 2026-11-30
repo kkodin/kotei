@@ -54,7 +54,11 @@ const COLORS = [
   ["赤", "#d93a36"], ["紫", "#8a4fb0"], ["茶", "#8d6e63"], ["灰", "#8a96a3"], ["黒", "#37414b"]
 ];
 const colorOf = n => (COLORS.find(c => c[0] === n) || COLORS[0])[1];
-const isLight = n => n === "黄";
+/* 2026-11-30 ユーザー：工程線の色は各自で選ばず、昼＝オレンジ・夜＝紺に統一（機械予定の行＝現場と同じ色）。
+   色は工種（段）の区分で決まる。バー.色 は前のデータに残っていても使わない */
+const DAY_C = "#ef7d1a", NIGHT_C = "#2b3f86";
+const laneCol = ln => laneKubun(ln) === "夜" ? NIGHT_C : DAY_C;
+const isLight = () => false;
 
 /* ---------- 保存先：OneDrive（Graph）／試し（このブラウザの中） ---------- */
 let msalApp = null, me = { name: "" };
@@ -188,10 +192,12 @@ const stamp = d => { d.更新 = { だれ: me.name, いつ: new Date().toLocaleSt
 // 変更は「関数」で持つ。保存がぶつかったら、読み直した最新の中身に同じ関数をもう一度かける
 function mutate(name, fn) {
   const f = S.files[name];
+  const km = typeof kmSnap === "function" ? kmSnap(f.doc) : null;   // 機械予定との連動（kikailink.js）：直す前の工程外の日
   fn(f.doc); stamp(f.doc);
   f.pending.push(fn);
   scheduleSave(name);
   render();
+  if (km) kmCheck(f.doc, km);   // 直したことで機械の予定が工程の無い日に残ったら警告（2026-11-30 ユーザー）
 }
 function scheduleSave(name, ms = 700) {
   const f = S.files[name];
@@ -706,7 +712,7 @@ function renderChart() {
       if (laneFold.has(ln.id) && !nk) {
         // たたんだ工種：細い1行に色の線だけ（押すとひらく）
         h.push(`<div class="lane lfold" ${ldata}><div class="llab ${isNight(ln) ? "night" : ""} ${ln.完了 ? "ldone" : ""}" data-act="lanefold" title="押すとひらく" style="--ind:${dep}">${handle}<span class="ltg">▸</span><span class="lnm">${esc(laneName(ln))}</span></div><div class="track sum" data-act="lanefold" style="width:${width}px">` +
-          bars.map(b => { const a = b.開始 < from ? from : b.開始, z = b.終了 > end ? end : b.終了; return `<div class="lfbar" style="left:${dayDiff(from, a) * dw}px;width:${(dayDiff(a, z) + 1) * dw}px;background:${colorOf(b.色)}" title="${esc(barTitle(s, b))}"></div>`; }).join("") + `</div></div>`);
+          bars.map(b => { const a = b.開始 < from ? from : b.開始, z = b.終了 > end ? end : b.終了; return `<div class="lfbar" style="left:${dayDiff(from, a) * dw}px;width:${(dayDiff(a, z) + 1) * dw}px;background:${laneCol(ln)}" title="${esc(barTitle(s, b))}"></div>`; }).join("") + `</div></div>`);
         continue;
       }
       const { pos, rows } = packLane(bars);
@@ -744,7 +750,7 @@ function renderChart() {
           kidH = own ? need : Math.max(0, need - lrh);
           kidHtml = kb.map(b => {
             const a = b.開始 < from ? from : b.開始, z = b.終了 > end ? end : b.終了, kl = s.段.find(l => l.id === b.段);
-            return `<div class="lfbar kidbar" data-act="lanefold" style="left:${dayDiff(from, a) * dw}px;width:${(dayDiff(a, z) + 1) * dw}px;top:${base + 1 + kp.pos[b.id] * 7}px;background:${colorOf(b.色)}" ` +
+            return `<div class="lfbar kidbar" data-act="lanefold" style="left:${dayDiff(from, a) * dw}px;width:${(dayDiff(a, z) + 1) * dw}px;top:${base + 1 + kp.pos[b.id] * 7}px;background:${laneCol(kl)}" ` +
               `title="${esc((kl ? laneWork(kl) || laneName(kl) : "") + "\n" + barTitle(s, b) + "\n押すと下位の工種をひらく")}"></div>`;
           }).join("");
         }
@@ -763,7 +769,7 @@ function renderChart() {
           if (g && g.i + g.n === i) g.n++; else gaps.push({ i, n: 1 });
         }
         h.push(`<div class="bar ${isLight(b.色) ? "dark" : ""} ${b.id === selBar ? "sel" : ""} ${b.確定 ? "fixed" : ""} ${b.開始 < from ? "cut-l" : ""} ${b.終了 > end ? "cut-r" : ""}" data-bar="${esc(b.id)}" ` +
-          `style="left:${x}px;top:${pos[b.id] * lrh + Math.max(3, (rh - 26) / 2)}px;width:${w}px;--bc:${colorOf(b.色)}" title="${esc(barTitle(s, b))}">` +
+          `style="left:${x}px;top:${pos[b.id] * lrh + Math.max(3, (rh - 26) / 2)}px;width:${w}px;--bc:${laneCol(ln)}" title="${esc(barTitle(s, b))}">` +
           `<span class="stripe"></span>` +
           gaps.map(g => `<span class="gap" style="left:${g.i * dw}px;width:${g.n * dw}px"></span>`).join("") +
           `<span class="h l"></span><span class="lbl ${lbl[b.id].two ? "two" : ""}" style="max-width:${avail[b.id]}px${rAl[b.id] ? `;left:auto;right:${w - rAl[b.id]}px;text-align:right` : ""}">${lbl[b.id].html}</span><span class="h r"></span></div>`);
@@ -843,7 +849,7 @@ function renderList() {
   const tot = rows.reduce((a, r) => a + (dayDiff(r.b.開始, r.b.終了) + 1), 0);
   $("list").innerHTML = `<table><tr><th>現場</th><th>段</th><th>作業</th><th>開始</th><th>終了</th><th>日数</th><th>社員</th>${SHOW_EMP ? "<th>従業員</th>" : ""}<th>作業員・外注</th><th>メモ</th><th>更新</th></tr>` +
     rows.map(({ s, b, ln }) => `<tr class="r" data-site="${esc(s.id)}" data-bar="${esc(b.id)}"><td>${esc(nm(s))}</td><td>${esc(ln ? laneName(ln) : "")}</td>` +
-      `<td><span class="chip" style="background:${colorOf(b.色)}"></span>${esc(b.作業)}</td><td>${md(b.開始)}（${WD[dayDow(b.開始)]}）</td><td>${md(b.終了)}（${WD[dayDow(b.終了)]}）</td>` +
+      `<td><span class="chip" style="background:${laneCol(ln)}"></span>${esc(b.作業)}</td><td>${md(b.開始)}（${WD[dayDow(b.開始)]}）</td><td>${md(b.終了)}（${WD[dayDow(b.終了)]}）</td>` +
       `<td class="n">${dayDiff(b.開始, b.終了) + 1}</td><td>${esc(staffLabel(b, ln))}${(b.不在 || []).length ? `<small class="note" title="${esc(b.不在.map(absTxt).join("\n"))}">（来ない日あり）</small>` : ""}</td>${SHOW_EMP ? `<td>${esc((b.従業員 || []).join("・"))}</td>` : ""}<td class="n">${esc(headLabel(b, ln))}</td>` +
       `<td>${esc(b.メモ)}</td><td class="note">${esc(b.更新 ? b.更新.だれ : "")}</td></tr>`).join("") +
     `</table><p class="note">${rows.length} 件（のべ ${tot} 日）</p>`;
@@ -965,7 +971,7 @@ function renderFlow() {
         const tip = hmd(k) + " " + nm(s) + "\n" + on.map(b => { const ln = s.段.find(l => l.id === b.段); return (ln ? laneWork(ln) || laneName(ln) : "") + (b.作業 ? "／" + b.作業 : "") + (barWorks(ln, b, k) ? "" : "（休工）") + (b.確定 ? "【確定】" : ""); }).join("\n");
         h.push(`<td class="${dayClass(k)}" data-site="${esc(s.id)}" data-bar="${esc(on[0].id)}" title="${esc(tip)}">` + on.map(b => {
           const ln = s.段.find(l => l.id === b.段), w = barWorks(ln, b, k);
-          return `<i class="fbar${w ? "" : " gap"}${k === b.開始 ? " a" : ""}${k === b.終了 ? " z" : ""}" style="--c:${colorOf(b.色)};height:${lh}px;margin-top:${((pk.pos[b.id] - R / 2) * (lh + 1)).toFixed(1)}px"></i>`;
+          return `<i class="fbar${w ? "" : " gap"}${k === b.開始 ? " a" : ""}${k === b.終了 ? " z" : ""}" style="--c:${laneCol(ln)};height:${lh}px;margin-top:${((pk.pos[b.id] - R / 2) * (lh + 1)).toFixed(1)}px"></i>`;
         }).join("") + fx + `</td>`);
       }
       h.push(`</tr>`);
@@ -977,7 +983,7 @@ function renderFlow() {
         if (!b) { h.push(`<td class="${dayClass(k)}">${fxi(k, r === 0, false)}</td>`); continue; }
         const ln = s.段.find(l => l.id === b.段), w = barWorks(ln, b, k);
         h.push(`<td class="${dayClass(k)}" data-site="${esc(s.id)}" data-bar="${esc(b.id)}" title="${esc(hmd(k) + " " + nm(s) + "／" + (ln ? laneName(ln) : "") + (b.作業 ? "／" + b.作業 : "") + (w ? "" : "（休工）"))}">` +
-          `<i class="fbar${w ? "" : " gap"}${k === b.開始 ? " a" : ""}${k === b.終了 ? " z" : ""}" style="--c:${colorOf(b.色)}"></i>${fxi(k, r === 0, false)}</td>`);
+          `<i class="fbar${w ? "" : " gap"}${k === b.開始 ? " a" : ""}${k === b.終了 ? " z" : ""}" style="--c:${laneCol(ln)}"></i>${fxi(k, r === 0, false)}</td>`);
       }
       h.push(`</tr>`);
     }
@@ -1020,7 +1026,7 @@ function renderFlow() {
         if (!hits.length) h.push(`<td class="${dayClass(k)}"></td>`);
         else if (siteIds.length > 1) h.push(`<td class="dup${monCls(k)}" data-site="${esc(hits[0].s.id)}" data-bar="${esc(hits[0].b.id)}" title="${esc(md(k) + " 重複：" + hits.map(x => nm(x.s) + "／" + (x.b.作業 || "")).join("、"))}">${siteIds.length}現場</td>`);
         else { const x = hits[0];
-          h.push(`<td class="as ${isLight(x.b.色) ? "dark" : ""}${monCls(k)}" style="background:${colorOf(x.b.色)}" data-site="${esc(x.s.id)}" data-bar="${esc(x.b.id)}" title="${esc(md(k) + " " + nm(x.s) + "／" + (x.b.作業 || "") + (x.ln ? "（" + laneName(x.ln) + "）" : ""))}">${esc(shortOf(x.s))}</td>`); }
+          h.push(`<td class="as ${isLight(x.b.色) ? "dark" : ""}${monCls(k)}" style="background:${laneCol(x.ln)}" data-site="${esc(x.s.id)}" data-bar="${esc(x.b.id)}" title="${esc(md(k) + " " + nm(x.s) + "／" + (x.b.作業 || "") + (x.ln ? "（" + laneName(x.ln) + "）" : ""))}">${esc(shortOf(x.s))}</td>`); }
       }
       h.push(`</tr>`);
     }
@@ -1529,7 +1535,7 @@ function drawCal() {
   let a = $("bFrom").value, z = $("bTo").value;
   if (z < a) [a, z] = [z, a];
   const ln = calLane(), b = { 休み: [...calWork.休み], 出勤: [...calWork.出勤] };
-  const color = colorOf((document.querySelector("#bColors input:checked") || {}).value || "青");
+  const color = laneCol(ln);
   const h = [];
   let n = 0, w = 0;
   // 期間にかかる月を、日曜はじまりのカレンダーで並べる
@@ -2552,7 +2558,7 @@ function weekPage(s, mon) {
     let r = byKey[name];
     if (!r) { r = byKey[name] = { name, on: new Map(), first: b.開始 }; rows.push(r); }
     if (b.開始 < r.first) r.first = b.開始;
-    days.forEach(k => { if (k >= b.開始 && k <= b.終了 && barWorks(ln, b, k)) r.on.set(k, b.色 || "青"); });
+    days.forEach(k => { if (k >= b.開始 && k <= b.終了 && barWorks(ln, b, k)) r.on.set(k, laneCol(ln)); });
   }
   rows.sort((a, b) => a.first.localeCompare(b.first));
   const nRows = Math.max(8, rows.length);
@@ -2593,7 +2599,7 @@ function weekPage(s, mon) {
     <tr style="height:22px">${months.map(x => `<td colspan="${x.n}" class="wkm">${x.m}　月</td>`).join("")}</tr>
     <tr style="height:30px"><td rowspan="2" class="wkdiag"></td>${days.map(k => `<td class="wkd ${numCls(k)} ${offCls(k)}">${+k.slice(8)}</td>`).join("")}</tr>
     <tr style="height:26px">${days.map(k => `<td class="wkd ${numCls(k)} ${offCls(k)}">${isRest(k) ? "休" : WD[dayDow(k)]}</td>`).join("")}</tr>
-    ${rows.map(r => `<tr style="height:${rowH}px"><td class="wkl">${esc(r.name)}</td>${days.map(k => `<td class="${offCls(k)}">${r.on.has(k) ? `<div class="wkbar"${mono ? "" : ` style="background:${colorOf(r.on.get(k))}"`}></div>` : ""}</td>`).join("")}</tr>`).join("")}
+    ${rows.map(r => `<tr style="height:${rowH}px"><td class="wkl">${esc(r.name)}</td>${days.map(k => `<td class="${offCls(k)}">${r.on.has(k) ? `<div class="wkbar"${mono ? "" : ` style="background:${r.on.get(k)}"`}></div>` : ""}</td>`).join("")}</tr>`).join("")}
     <tr style="height:${workerH}px"><td class="wkl">作業員</td>${days.map((k, i) => `<td class="${offCls(k)} wkn">${workers[i] ? workers[i] + "名" : ""}</td>`).join("")}</tr>
     <tr style="height:${noteH}px"><td class="wkl wknote">記　　　　事</td>${notes.map(n => `<td colspan="7" class="wkmemo">${n}</td>`).join("")}</tr>
   </table></div>`;
@@ -2841,6 +2847,7 @@ async function start() {
   ready = true;
   await pull();
   $("loading").hidden = true;
+  if (typeof kmLoad === "function") kmLoad();   // 機械予定（読むだけ）
   showSync();
   // 2026-11-19 ユーザー：開いたときは必ず工程表（前に開いたタブ kotei_tab は使わない。人の流れで開いて「線が引けない」となったため）
   let tab = "chart";

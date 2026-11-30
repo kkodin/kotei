@@ -7,5 +7,9 @@ window.KOTEI_CONFIG = {
   folder: {       // 工程データ フォルダ
     driveId: "b!fW3m73KhV0i7xf8c58hB1ha1ymrf1RZIq3ibCMmfIEMZJwRVBBcZSqMjvDbFdiXW",
     itemId: "01NJOWDERZ6F2LIAJIHZEI7OHUJ44H2GUD"
+  },
+  kikaiFolder: {  // 自社機械稼働表の 稼働データ フォルダ（読むだけ。2026-11-30 工程を直したとき機械の予定が残っていたら警告）
+    driveId: "b!fW3m73KhV0i7xf8c58hB1ha1ymrf1RZIq3ibCMmfIEMZJwRVBBcZSqMjvDbFdiXW",
+    itemId: "01NJOWDESCMVESZPAWFJCK3KKPBSCGAJKG"
   }
 };

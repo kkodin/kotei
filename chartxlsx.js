@@ -258,7 +258,7 @@ function cxSheet({ ST, g, a, z, noOf, lastGroup, totals, totalOf, pageWpx, pageH
       for (const b of bk.bars) {
         if (b.終了 < a || b.開始 > z) continue;
         const ba = b.開始 < a ? a : b.開始, bz = b.終了 > z ? z : b.終了;
-        const rb = r + bk.pos[b.id] * 2, col = colorOf(b.色).slice(1).toUpperCase();
+        const rb = r + bk.pos[b.id] * 2, col = laneCol(bk.ln).slice(1).toUpperCase();
         // 作業する日の続き＝塗った四角、休工日の続き＝外枠だけの白い四角
         let run = null;
         for (let k = ba; k <= bz; k = dayAdd(k, 1)) {
