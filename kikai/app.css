@@ -473,3 +473,7 @@ label.ck:has(input[name=rK][value=夜]:checked) { background: #2b3f86; border-co
 input[data-list] { padding-right: 22px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23333'/%3E%3C/svg%3E") no-repeat right 7px center; cursor: pointer; }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
+/* 行＝現場（2026-11-30）：現場名の前に色・夜の棒は下に紺の線 */
+.mname .sw { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bar.nb { box-shadow: inset 0 -3px 0 rgba(10, 20, 70, .55); }
+.mach.site .lk { white-space: nowrap; font-size: calc(10px * var(--fs, 1)); letter-spacing: -.03em; }
