@@ -479,7 +479,7 @@ function spanText(keys) {
 }
 
 /* ---------- 画面の状態（その人のブラウザに覚える） ---------- */
-const S = Object.assign({ tab: "chart", from: "", months: 2, cat: "", q: "", unused: false, paint: "", idle: true, focus: "", sumBy: "machine", sumSort: "order", font: 2, showDone: false, rows: "machine" },
+const S = Object.assign({ tab: "chart", from: "", months: 2, cat: "", q: "", unused: false, paint: "", idle: true, focus: "", sumBy: "machine", sumSort: "order", font: 2, showDone: false, rows: "machine", mid: "" },
   (() => { try { return JSON.parse(lsGet(LS_VIEW)) || {}; } catch { return {}; } })());
 S.sel = null;
 if (!/^\d{4}-\d\d-\d\d$/.test(S.from)) S.from = todayKey().slice(0, 8) + "01";
@@ -489,11 +489,11 @@ if (!/^[12][wm]$/.test(S.span || "")) S.span = S.months === 1 ? "1m" : "2m";   /
 const spanMove = (k, dir) => S.span.endsWith("w") ? dayAdd(k, dir * 7 * +S.span[0]) : addMonths(k, dir * +S.span[0]);
 const rangeEnd = () => dayAdd(spanMove(S.from, 1), -1);
 function rangeDays() { const out = [], e = rangeEnd(); for (let k = S.from; k <= e; k = dayAdd(k, 1)) out.push(k); return out; }
+S.q = "";   // 2026-11-30 機械名の文字で絞るのをやめ、種別→機械のボタンで絞る（S.cat・S.mid）
 function shownMachines() {
-  const q = S.q.trim().toLowerCase();
   const ci = catIndex();   // 分類（単価表の種別）の順にまとめる。分類の中は機械の並び
   return D.機械.filter(m => (S.unused || !m.使わない) && (!S.cat || catOf(m) === S.cat) &&
-    (!q || (m.名前 + " " + (m.規格 || "")).toLowerCase().includes(q)))
+    (!S.mid || m.id === S.mid))
     .map((m, i) => [m, ci(catOf(m)), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
 }
 /* 1日の幅：ふだん 24px。表が画面の幅より狭いとき（1か月表示など）は、画面いっぱいになるまで広げる（renderChart で決める） */
@@ -536,7 +536,7 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
   const code = n => siteOf(n).コード || "999999";
   const names = Object.keys(by).sort((a, b) => SITE_KINDS.indexOf(kindOf(a)) - SITE_KINDS.indexOf(kindOf(b)) || (code(a) < code(b) ? -1 : code(a) > code(b) ? 1 : a.localeCompare(b, "ja")));
   if (!names.length) { h.push(`<div class="empty">この期間に予約はありません。</div>`); return; }
-  const canFold = !S.cat && !S.q.trim(), fold = S.fold || {};
+  const canFold = !S.cat && !S.mid, fold = S.fold || {};
   /* 使いたい（申し入れ）：その機械をいま使っている現場の行に出す（相談中は今の予約の現場、決着したものは申し入れたときの現場「もと」）（2026-11-30 ユーザー） */
   const to = dayAdd(from, N - 1), wishBy = {};
   (D.使いたい || []).filter(w => w.開始 <= to && w.終了 >= from && mset.has(w.機械)).sort((a, b) => a.開始 < b.開始 ? -1 : 1).forEach(w => {
@@ -555,12 +555,14 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
     }
     if (shut) return;
     const list = by[n], st = siteOf(n), L = laneRows(list), nM = new Set(list.map(r => r.機械)).size;
-    const ws = wishBy[n] || [], off = ws.length ? WO() : 0;   // 使いたいの印の分だけ上を空ける（行＝機械と同じ）
+    const ws = wishBy[n] || [], W = wishLevels(ws, from, dw, true), off = W.n * WO();   // 使いたいの印の分だけ上を空ける（行＝機械と同じ）
     const sub = [st.コード, st.元請].filter(Boolean).join("　");
     h.push(`<div class="mach site" data-site="${esc(n)}"><div class="mh">
-      <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台")}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span></div>
-      <div class="lks"><div class="lk" style="height:${L.n * rh + off}px;padding-top:${off}px" title="この期間に使う機械の数">${nM}台</div></div>
-    </div><div class="lanes"><div class="cells scells${off ? " hw" : ""}" data-site="${esc(n)}" style="width:${N * dw}px;height:${L.n * rh + off}px">`);
+      <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台")}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span>${st.既定区分 ? `<span class="sp2 dk${st.既定区分 === "夜" ? " n" : ""}" title="予約を入れるとき最初に押されている昼・夜（右クリックで変えられます）">既定 ${st.既定区分 === "夜" ? "☾夜" : "☀昼"}</span>` : ""}</div>
+      <div class="lks"><div class="lk" style="height:${(L.n + 1) * rh + off}px;padding-top:${off}px" title="この期間に使う機械の数">${nM}台</div></div>
+    </div><div class="lanes"><div class="cells scells${off ? " hw" : ""}" data-site="${esc(n)}" data-off="${off}" style="width:${N * dw}px;height:${(L.n + 1) * rh + off}px">` +
+      /* いちばん下に空き行を1つ（2026-11-30 ユーザー：機械の入っている日には線を引けない → 下の空き行をなぞって機械を足す。足すと、またその下に空き行） */
+      `<div class="addrow" style="top:${off + L.n * rh}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
     /* 昼夜（2026-11-30 ユーザー：同じ機械を昼も夜も使う現場は、持ち帰りを忘れないように印）＝同じ現場・同じ機械の、もう一方の区分の予約と同じ日に使う */
     const dnSet = new Set();
     list.forEach(r => list.forEach(o => { if (o.機械 === r.機械 && o.区分 !== r.区分 && overlap(o, r)) {
@@ -568,13 +570,37 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
     list.forEach(r => h.push(barHtml(r, from, N, dw, rh, L.at[r.id], bad.has(r.id), off, true, dnSet.has(r.id))));
     /* 点線の帯は、申し入れのあった機械の棒の段に合わせる（その現場の、その機械・昼夜の予約の段） */
     ws.forEach(w => { const r = list.find(x => x.機械 === w.機械 && x.区分 === w.区分 && overlap(x, w)) || list.find(x => x.機械 === w.機械 && x.区分 === w.区分);
-      h.push(wishHtml(w, from, N, dw, off, { top: off + (r ? L.at[r.id] : 0) * rh, who: true })); });
+      h.push(wishHtml(w, from, N, dw, off, { top: off + (r ? L.at[r.id] : 0) * rh, who: true, lv: W.lv[w.id] })); });
     h.push(`</div></div></div>`);
   });
 }
+/* 機械の流れ（2026-11-30 ユーザー：機械名で1台に絞ったら、その機械の流れを線でつないで追えるように）。
+   行＝現場で1台に絞っているとき、その機械の棒を始まりの日の順に、前の棒の右端 → 次の棒の左端へ矢印の線でつなぐ（昼夜をまたいで1本の流れ。線の色は行き先の棒の昼＝オレンジ・夜＝紺） */
+function drawFlow() {
+  const ch = $("chart"); ch.querySelector("svg.flow")?.remove();
+  if (S.rows !== "site" || !S.mid) return;
+  const base = ch.getBoundingClientRect(), W = ch.scrollWidth, H = ch.scrollHeight;
+  const bars = [...ch.querySelectorAll(".scells .bar")].map(b => ({ b, r: D.予約.find(x => x.id === b.dataset.id) })).filter(o => o.r && o.r.機械 === S.mid);
+  let p = "";
+  {
+    const L = bars.sort((a, b) => a.r.開始 < b.r.開始 ? -1 : a.r.開始 > b.r.開始 ? 1 : a.r.区分 === "昼" ? -1 : 1);
+    for (let i = 1; i < L.length; i++) {
+      const k = L[i].r.区分, col = k === "夜" ? NIGHT_C : DAY_C;
+      const a = L[i - 1].b.getBoundingClientRect(), c = L[i].b.getBoundingClientRect();
+      if (L[i - 1].b.closest(".mach") === L[i].b.closest(".mach") && Math.abs(a.top - c.top) < 2) continue;   // 同じ現場の同じ段で続くものはつながっている
+      const x1 = a.right - base.left, y1 = a.top + a.height / 2 - base.top, x2 = c.left - base.left, y2 = c.top + c.height / 2 - base.top;
+      const dx = Math.max(24, Math.abs(x2 - x1) / 2);
+      p += `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" stroke="${col}" marker-end="url(#fa${k === "夜" ? "n" : "d"})"/>`;
+    }
+  }
+  if (!p) return;
+  ch.insertAdjacentHTML("beforeend", `<svg class="flow" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>
+    <marker id="fad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="${DAY_C}"/></marker>
+    <marker id="fan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="${NIGHT_C}"/></marker></defs>${p}</svg>`);
+}
 /* 空いている所から予約を入れる（行＝機械：その機械・昼夜。線を引く現場があればそのまま線／行＝現場：その現場で小窓） */
 function emptyAdd(cells, a, b) {
-  if (cells.dataset.site != null) { openRes(null, { 現場: cells.dataset.site, 区分: cells.dataset.k || "昼", 開始: a, 終了: b }); return; }
+  if (cells.dataset.site != null) { const k = siteOf(cells.dataset.site).既定区分; openRes(null, { 現場: cells.dataset.site, 機械: "", 区分: k === "夜" ? "夜" : "昼", 開始: a, 終了: b }); return; }
   if (S.paint) quickAdd(cells.dataset.m, cells.dataset.k, a, b);
   else openRes(null, { 機械: cells.dataset.m, 区分: cells.dataset.k, 開始: a, 終了: b });
 }
@@ -616,7 +642,7 @@ function renderChart() {
   if (S.rows === "site") siteRows(h, N, from, dw, rh, ms, inRange, bad);   // 行＝現場（2026-11-30 ユーザー）
   else {
   /* 分類ごとにたたむ（2026-11-19 ユーザー）。分類で絞った・機械名で絞ったときはたためない（全部出す） */
-  const canFold = !S.cat && !S.q.trim(), fold = S.fold || {};
+  const canFold = !S.cat && !S.mid, fold = S.fold || {};
   const nIn = {}, badIn = {};
   ms.forEach(m => { const c = catOf(m); nIn[c] = (nIn[c] || 0) + 1; });
   inRange.forEach(r => { if (bad.has(r.id)) { const m = D.機械.find(x => x.id === r.機械); if (m) badIn[catOf(m)] = true; } });
@@ -634,7 +660,8 @@ function renderChart() {
     if (shut) return;
     /* 使いたい（申し入れ）のある行は、上に吹き出しの印の分だけ高くする（WO） */
     const lanes = ["昼", "夜"].map(k => { const list = byLane[m.id + "|" + k] || [], ws = wishByLane[m.id + "|" + k] || [];
-      return { k, list, ws, off: ws.length ? WO() : 0, ...laneRows(list) }; });
+      const W = wishLevels(ws, from, dw, false);
+      return { k, list, ws, off: W.n * WO(), lv: W.lv, ...laneRows(list) }; });
     /* 稼働率（表示の期間の平日のうち、どちらかの区分で現場にいる日） */
     let wd = 0, used = 0; const idle = [];
     const mine = lanes[0].list.concat(lanes[1].list);
@@ -665,7 +692,7 @@ function renderChart() {
         }
       }
       l.list.forEach(r => h.push(barHtml(r, from, N, dw, rh, l.at[r.id], bad.has(r.id), l.off)));
-      l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off)));
+      l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off, { lv: l.lv[w.id] })));
       h.push(`</div>`);
     });
     h.push(`</div></div>`);
@@ -674,6 +701,7 @@ function renderChart() {
   el.innerHTML = h.join("");
   el.style.width = `calc(var(--nw) + var(--kw) + ${N * dw}px)`;
   labelFit();
+  drawFlow();
   showWishCount();
   const nBad = bad.size;
   $("warn").textContent = nBad ? `⚠ 二重の予約（台数を超える予約） ${nBad}本` : "";
@@ -837,7 +865,9 @@ function dragMove(x, y, sameM = false) {
     let g = drag.cells.querySelector(".ghost");
     if (!g) { g = document.createElement("div"); g.className = "ghost"; drag.cells.appendChild(g); }
     const a = Math.min(drag.d0, di), b = Math.max(drag.d0, di), days = rangeDays();
-    g.style.left = a * dw + "px"; g.style.width = (b - a + 1) * dw + "px"; g.style.top = "2px";
+    const so = drag.cells.dataset.off;   // 行＝現場：押した段に出す（空き行など）
+    const gt = so == null ? 2 : Math.max(0, Math.floor((drag.y0 - drag.cells.getBoundingClientRect().top - +so) / RH())) * RH() + +so + 2;
+    g.style.left = a * dw + "px"; g.style.width = (b - a + 1) * dw + "px"; g.style.top = gt + "px";
     g.textContent = (drag.cells.dataset.site != null ? drag.cells.dataset.site : (drag.lane.k === "夜" ? "☾夜 " : "☀昼 ") + (S.paint || "")) + " " + md(days[a]) + "〜" + md(days[b]);
     g.classList.toggle("n", drag.lane.k === "夜");
     return;
@@ -1036,6 +1066,7 @@ function chartMenu(e) {
   const items = [];
   if (r) {
     S.sel = r.id;
+    if (cells.dataset.site != null) items.push([md(k) + " に「" + cells.dataset.site + "」へ機械を追加…", () => emptyAdd(cells, k, k)]);   // 行＝現場：機械の入っている日でも足せる（2026-11-30 ユーザー）
     items.push(["「" + r.現場 + "」を直す…", () => openRes(r)]);
     const ch = fn => () => commit(d => { const x = d.予約.find(y => y.id === r.id); fn(x); trimDays(x); stamp(x); });
     if (planned(r, k)) {
@@ -1055,7 +1086,10 @@ function chartMenu(e) {
     items.push(null);
     items.push(["消す", () => commit(d => { d.予約 = d.予約.filter(y => y.id !== r.id); S.sel = null; }), "d"]);
   } else if (cells.dataset.site != null) {
-    items.push([md(k) + " から「" + cells.dataset.site + "」の予約を入れる…", () => emptyAdd(cells, k, k)]);
+    items.push([md(k) + " に「" + cells.dataset.site + "」へ機械を追加…", () => emptyAdd(cells, k, k)]);
+    const sn = cells.dataset.site, dk = siteOf(sn).既定区分 || "";
+    items.push(null);
+    [["昼", "☀ 昼"], ["夜", "☾ 夜"], ["", "なし"]].forEach(([v, t]) => items.push([(dk === v ? "✓ " : "　") + "この現場の既定を " + t + " にする（予約を入れるとき最初に押されている）", () => commit(d => { const x = d.現場.find(y => y.名前 === sn); if (x) { if (v) x.既定区分 = v; else delete x.既定区分; } })]));
   } else {
     const m = cells.dataset.m, kb = cells.dataset.k;
     items.push([md(k) + " から予約を入れる…", () => openRes(null, { 機械: m, 区分: kb, 開始: k, 終了: k })]);
@@ -1099,12 +1133,21 @@ function delWish(w) {
   commit(d => { d.使いたい = (d.使いたい || []).filter(x => x.id !== id); });
 }
 const wishState = w => w.状態 === "相談中" ? `相談中 ${w.やり取り.length}` : w.状態 === "譲る" ? "✔譲った" : w.状態 === "断る" ? "断った" : "取り下げ";
+/* 使いたいの印の段（2026-11-30 ユーザー：印が横に重なる）。始まり順に、前の印の右端より右から始まる段へ。返り値 { lv: {id: 段}, n: 段の数 } */
+const pinTxt = (w, who) => "💬 " + w.現場 + (who ? "←" + mLabel(machine(w.機械)) + "・" + w.区分 : "") + " " + wishState(w);
+let PIN_CTX = null;
+function pinW(t) { PIN_CTX ||= document.createElement("canvas").getContext("2d"); PIN_CTX.font = `700 ${10.5 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs")) || 1)}px "BIZ UDPGothic", sans-serif`; return PIN_CTX.measureText(t).width + 18; }
+function wishLevels(ws, from, dw, who) {
+  const ends = [], lv = {};
+  ws.forEach(w => { const x = Math.max(0, dayDiff(from, w.開始)) * dw + 2, wd = pinW(pinTxt(w, who)); let i = 0; while (ends[i] != null && ends[i] > x) i++; ends[i] = x + wd + 4; lv[w.id] = i; });
+  return { lv, n: ends.length };
+}
 function wishHtml(w, from, N, dw, off, o = {}) {   // o.top＝点線の帯の上（行＝現場）・o.who＝印に機械名を添える（行＝現場）
   const s = Math.max(0, dayDiff(from, w.開始)), e = Math.min(N - 1, dayDiff(from, w.終了)), c = wishColor(w), fin = w.状態 !== "相談中";
   const who = mLabel(machine(w.機械)) + "・" + w.区分;
   const tip = `${w.現場} が使いたい　${md(w.開始)}〜${md(w.終了)}（${w.状態}）\n${who}\n${w.人}：${w.やり取り[0]?.文 || ""}`;
   return `<div class="wband${fin ? " fin" : ""}" style="--c:${c};left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${o.top ?? off}px;height:${RH()}px"></div>` +
-    `<div class="wpin${fin ? " fin" : ""}${w.状態 === "譲る" ? " ok" : ""}${WB.id === w.id ? " on" : ""}" data-w="${w.id}" title="${esc(tip)}" style="--c:${c};left:${s * dw + 2}px">💬 ${esc(w.現場)}${o.who ? `<small>←${esc(who)}</small>` : ""}<span>${wishState(w)}</span></div>`;
+    `<div class="wpin${fin ? " fin" : ""}${w.状態 === "譲る" ? " ok" : ""}${WB.id === w.id ? " on" : ""}" data-w="${w.id}" title="${esc(tip)}" style="--c:${c};left:${s * dw + 2}px;top:${(o.lv || 0) * WO()}px">💬 ${esc(w.現場)}${o.who ? `<small>←${esc(who)}</small>` : ""}<span>${wishState(w)}</span></div>`;
 }
 function showWishCount() {
   const n = (D.使いたい || []).filter(w => w.状態 === "相談中").length;
@@ -1154,7 +1197,7 @@ function showWishOnChart(id) {
   const w = D.使いたい.find(x => x.id === id); if (!w) return;
   if (w.開始 > rangeEnd() || w.終了 < S.from) S.from = dayAdd(w.開始, -((dayDow(w.開始) + 6) % 7));
   const m = machine(w.機械); if (m && S.fold) delete S.fold[catOf(m)];
-  S.cat = ""; S.q = ""; if (m?.使わない) S.unused = true; saveView(); setTab("chart");
+  S.cat = ""; S.mid = ""; if (m?.使わない) S.unused = true; saveView(); setTab("chart");
   requestAnimationFrame(() => { const p = document.querySelector(`.wpin[data-w="${id}"]`); if (!p) return;
     p.scrollIntoView({ block: "center", inline: "center" }); setTimeout(() => openWish(id, p), 50); });
 }
@@ -1315,7 +1358,7 @@ function fitDialog() {
   if (VV) document.querySelectorAll("dialog[open]").forEach(fitOne);
 }
 function fitOne(d) {
-  d.style.maxHeight = Math.floor(VV.height - 20) + "px"; d.style.maxWidth = Math.floor(Math.min(640, VV.width - 20)) + "px";
+  d.style.maxHeight = Math.floor(VV.height - 20) + "px"; d.style.maxWidth = Math.floor(Math.min(d.id === "dRes" ? 780 : 640, VV.width - 20)) + "px";   // 予約の小窓は機械のボタンを並べるので広く（2026-11-30）
   if (d.dataset.moved) return;   // ハンドルで動かした小窓はそのまま
   if (zoomed()) Object.assign(d.style, { margin: "0", right: "auto", bottom: "auto", top: VV.offsetTop + 10 + "px", left: VV.offsetLeft + Math.max(10, (VV.width - d.offsetWidth) / 2) + "px" });
   else Object.assign(d.style, { margin: "", right: "", bottom: "", top: "", left: "" });
@@ -1356,8 +1399,9 @@ function openRes(r, init = {}, ng = false) {
   $("rPm").value = v.料金?.方式 || ""; $("rPq").value = v.料金?.数量 ?? ""; $("rPa").value = v.料金?.金額 ?? "";
   if (!r && v.開始 === v.終了) { if (isSat(v.開始)) v.土 = true; if (isSunHol(v.開始)) v.日祝 = true; }
   $("rTitle").textContent = r ? "予約を直す" : "予約を入れる";
-  $("rM").innerHTML = D.機械.filter(m => !m.使わない || m.id === v.機械).map(m => `<option value="${m.id}">${esc(mLabel(m))}</option>`).join("");
-  $("rM").value = v.機械;
+  $("rM").innerHTML = `<option value=""></option>` + D.機械.filter(m => !m.使わない || m.id === v.機械).map(m => `<option value="${m.id}">${esc(mLabel(m))}</option>`).join("");
+  $("rM").value = v.機械 || "";
+  RMP.cat = v.機械 && machine(v.機械) ? catOf(machine(v.機械)) : ""; renderRMP();
   document.querySelector(`input[name=rK][value="${v.区分}"]`).checked = true;
   document.querySelector(`input[name=rSt][value="${v.状態}"]`).checked = true;
   const svc = v.現場 && isSvc(v.現場);
@@ -1418,6 +1462,7 @@ function resInfo() {
   const v = resValue();
   renderCal();
   if (!v.開始 || !v.終了) { $("rInfo").textContent = ""; $("rWarn").innerHTML = ""; return; }
+  if (!machine(v.機械)) { $("rInfo").textContent = ""; $("rWarn").innerHTML = `<div class="w">機械を選んでください（上の種別 → 機械名）</div>`; return; }
   const n = workDays(v), m = machine(v.機械), i = resItem(v, m), meth = methodOf(v, i);
   const c = costOf(v), b = costOf(v, v.開始, v.終了, true), cap = m?.台数 || 1;
   /* 料金の欄：単価表の品と、いまの決め方 */
@@ -1483,6 +1528,23 @@ function saveRes(v, site) {
     else { v.id = nid; stamp(v); d.予約.push(v); S.sel = v.id; }
   });
 }
+/* 予約の小窓の機械（2026-11-30 ユーザー）：種別のボタン → 下に機械名のボタン。選んだ機械は select#rM（隠してある）に入れる */
+const RMP = { cat: "" };
+function renderRMP() {
+  const list = D.機械.filter(m => !m.使わない || m.id === $("rM").value), cur = machine($("rM").value);
+  $("rMPick").innerHTML = `<div class="mpsel">${cur ? `選んだ機械：<b>${esc(mLabel(cur))}</b>（${esc(catOf(cur))}）` : `<span class="w">機械を選んでください</span>`}</div>` + mpickHtml(RMP.cat, $("rM").value, list);
+}
+$("rMPick").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.c != null) { RMP.cat = t.dataset.c; renderRMP(); return; }
+  if (t.dataset.m) { $("rM").value = t.dataset.m; renderRMP(); $("rM").dispatchEvent(new Event("input", { bubbles: true })); }
+});
+/* 新しい予約で行き先を選んだら、その現場の既定の昼・夜にする（現場の「既定」。2026-11-30 ユーザー） */
+$("rSite").addEventListener("change", () => {
+  if (editing) return;
+  const k = D.現場.find(s => s.名前 === $("rSite").value.trim())?.既定区分;
+  if (k === "昼" || k === "夜") { document.querySelector(`input[name=rK][value="${k}"]`).checked = true; resInfo(); }
+});
 /* 小窓の Enter は次の欄へ（閉じない） */
 ["dRes", "dSite"].forEach(id => $(id).addEventListener("keydown", e => {
   if (e.key !== "Enter" || e.isComposing) return;
@@ -1821,7 +1883,7 @@ function renderMaster() {
     <div class="form"><label class="ck"><input type="checkbox" id="sDone" ${S.showDone ? "checked" : ""}> 完了した現場も表示（${nDone}件）</label>
       <button class="sub" id="sFill" title="受注台帳等・配置表の名簿と照合した結果（取り込み_自社機械予定表.json）から、現場の情報だけを入れる。予約は変えません">${window.KIKAI_IMPORT ? "取り込みデータ" : "ファイル（取り込み_自社機械予定表.json）"}から 工事コード・元請・地域・工期・完了 を入れる</button>
       <input type="file" id="sFile" accept=".json,application/json" hidden></div>
-    <table class="t grid" id="st"><tr><th>期</th><th>現場名・行き先</th><th>工事コード</th><th>元請</th><th>地域</th><th>工期</th><th>種類</th><th>色</th><th>完了</th><th>予約</th><th>最後に使う日</th><th></th></tr>` +
+    <table class="t grid" id="st"><tr><th>期</th><th>現場名・行き先</th><th>工事コード</th><th>元請</th><th>地域</th><th>工期</th><th>種類</th><th title="予約を入れるとき、最初に押されている昼・夜">既定</th><th>色</th><th>完了</th><th>予約</th><th>最後に使う日</th><th></th></tr>` +
       list.map(s => `<tr data-n="${esc(s.名前)}"${s.完了 ? ' style="color:#888"' : ""}>
         <td class="n">${siteKi(s, first[s.名前]) || ""}</td>
         <td title="${esc([s.正式名, s.発注者 && "発注者 " + s.発注者, s.担当 && "担当 " + s.担当, s.場所].filter(Boolean).join("\n"))}"><input data-f="名前" value="${esc(s.名前)}" size="18"></td>
@@ -1830,6 +1892,7 @@ function renderMaster() {
         <td><input data-f="地域" value="${esc(s.地域 || "")}" size="8"></td>
         <td style="white-space:nowrap"><input type="date" data-f="工期自" value="${esc(s.工期自 || "")}">〜<input type="date" data-f="工期至" value="${esc(s.工期至 || "")}"></td>
         <td><select data-f="種類">${KINDS.map(k => `<option ${s.種類 === k ? "selected" : ""}>${k}</option>`).join("")}</select></td>
+        <td><select data-f="既定区分" title="予約を入れるとき、最初に押されている昼・夜"><option value="">―</option>${["昼", "夜"].map(k => `<option ${s.既定区分 === k ? "selected" : ""}>${k}</option>`).join("")}</select></td>
         <td><input type="color" data-f="色" value="${esc(s.色 || "#8a96a3")}"></td>
         <td style="text-align:center"><input type="checkbox" data-f="完了" ${s.完了 ? "checked" : ""}></td>
         <td class="n small">${cnt[s.名前] || 0}</td><td class="small">${last[s.名前] ? last[s.名前].replace(/-/g, "/") : ""}</td>
@@ -1928,7 +1991,7 @@ document.addEventListener("pointerdown", e => {
 
 /* ---------- 上の帯・凡例 ---------- */
 function syncBar() {
-  $("vFrom").value = S.from; $("vMonths").value = S.span; $("vQ").value = S.q; $("vUnused").checked = S.unused;
+  $("vFrom").value = S.from; $("vMonths").value = S.span; showFilt(); $("vUnused").checked = S.unused;
   $("vPaint").value = S.paint; $("vIdle").checked = S.idle; $("vRows").value = S.rows === "site" ? "site" : "machine";
   const cats = catList().filter(c => D.機械.some(m => catOf(m) === c));
   $("vCat").innerHTML = `<option value="">分類：全部</option>` + cats.map(c => `<option ${S.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("");
@@ -1983,12 +2046,50 @@ $("vNext").onclick = () => { S.from = spanMove(S.from, 1); saveView(); renderAll
 $("vToday").onclick = () => { S.from = dayAdd(todayKey(), -((dayDow(todayKey()) + 6) % 7)); saveView(); renderAll();   // 今週の月曜から
   requestAnimationFrame(() => { $("wrap").scrollLeft = 0; }); };
 $("vCat").onchange = () => { S.cat = $("vCat").value; saveView(); renderAll(); };
-$("vQ").oninput = () => { S.q = $("vQ").value; saveView(); renderAll(); };
+/* 機械名で絞る（2026-11-30 ユーザー）：押す＝種別のボタン → 種別を選ぶとその種別で絞り、下に機械名のボタン → 機械を選ぶとその1台。
+   種別だけでもよい（外を押すと閉じて、種別の絞りのまま）。絞っているときにもう一度押す＝絞りを外す */
+function showFilt() {
+  const m = S.mid && machine(S.mid), on = !!(S.cat || m);
+  $("vQ").classList.toggle("on", on);
+  $("vQ").textContent = on ? `絞り：${S.cat || catOf(m)}${m ? " ＞ " + mLabel(m) : ""}　✕` : "機械名で絞る";
+  $("vQ").title = on ? "押すと絞りを外します" : "押すと 種別 → 機械名 のボタンで絞れます";
+}
+const FP = { cat: "" };
+function openFilt() {
+  const b = $("vQ"), box = $("mfilt"), list = D.機械.filter(m => S.unused || !m.使わない);
+  box.innerHTML = `<div class="mfh"><b>機械の種別を選ぶ</b><span class="note">種別だけでも絞れます。続けて機械名を選ぶと1台に</span><button type="button" class="sub" data-x>閉じる</button></div>` + mpickHtml(FP.cat, S.mid, list);
+  box.hidden = false;
+  const r = b.getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(r.left, innerWidth - box.offsetWidth - 4)) + "px"; box.style.top = r.bottom + 4 + "px";
+}
+const closeFilt = () => { $("mfilt").hidden = true; };
+$("vQ").onclick = () => {
+  if (!$("mfilt").hidden) { closeFilt(); return; }
+  if (S.cat || S.mid) { S.cat = ""; S.mid = ""; FP.cat = ""; saveView(); renderAll(); return; }   // 絞りを外す
+  FP.cat = ""; openFilt();
+};
+$("mfilt").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.x != null) { closeFilt(); return; }
+  if (t.dataset.c != null) { FP.cat = t.dataset.c; S.cat = t.dataset.c; S.mid = ""; saveView(); renderAll(); openFilt(); return; }
+  if (t.dataset.m) { S.mid = t.dataset.m; S.cat = FP.cat; saveView(); closeFilt(); renderAll(); }
+});
+document.addEventListener("pointerdown", e => { if (!$("mfilt").hidden && !e.target.closest("#mfilt, #vQ")) closeFilt(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("mfilt").hidden) closeFilt(); });
+addEventListener("blur", closeFilt);
+/* 種別 → 機械名 のボタン（予約の小窓と、機械名で絞る で同じもの）。cat＝選んでいる種別、mid＝選んでいる機械 */
+function mpickHtml(cat, mid, list) {
+  const cats = catList().filter(c => list.some(m => catOf(m) === c));
+  let h = `<div class="mpc">${cats.map(c => `<button type="button" data-c="${esc(c)}" class="${c === cat ? "on" : ""}">${esc(c)}<small>${list.filter(m => catOf(m) === c).length}</small></button>`).join("")}</div>`;
+  if (cat) h += `<div class="mpm">${list.filter(m => catOf(m) === cat).map(m => `<button type="button" data-m="${m.id}" class="${m.id === mid ? "on" : ""}">${esc(m.名前)}${m.規格 ? `<small>${esc(m.規格)}</small>` : ""}</button>`).join("") || `<span class="note">この種別の機械はありません</span>`}</div>`;
+  else h += `<div class="mpm note">↑ 種別を押すと、機械名が出ます</div>`;
+  return h;
+}
 /* 分類をぜんぶたたむ／ぜんぶ開く（分類や機械名で絞っているときは絞りを外してから） */
 function foldAll(on) {
   S.fold = {};
   if (on) { D.機械.forEach(m => { S.fold[catOf(m)] = true; }); SITE_KINDS.forEach(k => { S.fold["§" + k] = true; }); }
-  if (S.cat || S.q.trim()) { S.cat = ""; S.q = ""; saveView(); renderAll(); return; }
+  if (S.cat || S.mid) { S.cat = ""; S.mid = ""; saveView(); renderAll(); return; }
   saveView(); if (S.tab === "chart") renderChart();
 }
 $("vFoldAll").onclick = () => foldAll(true);
@@ -2043,7 +2144,7 @@ $("warn").onclick = () => {
 /* 分類の見出しを押すと、その分類をたたむ／開く */
 $("chart").addEventListener("click", e => {
   const g = e.target.closest(".grp");
-  if (!g || S.cat || S.q.trim()) return;
+  if (!g || S.cat || S.mid) return;
   S.fold = S.fold || {};
   if (S.fold[g.dataset.cat]) delete S.fold[g.dataset.cat]; else S.fold[g.dataset.cat] = true;
   saveView(); renderChart();

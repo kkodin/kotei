@@ -12,11 +12,11 @@
 <meta name="theme-color" content="#1f4e79">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自社機械">
-<link rel="stylesheet" href="app.css?v=Vr001 11/30 21:31">
+<link rel="stylesheet" href="app.css?v=Vr001 11/30 21:45">
 </head>
 <body>
 <header>
-  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/30 21:31</small></h1>
+  <h1><button type="button" class="appTitle" data-appmenu title="押すとほかのアプリへ切り替え（同じ窓）">自社機械稼働表</button> <small id="ver" title="いま開いている版。押すと新しい版があるか確かめます">Vr001 11/30 21:45</small></h1>
   <!-- 左上のタイトルを押すと、アプリを切り替えるプルダウン（2026-11-17 ユーザー。common/appmenu.js。帯の移動ボタンはやめた） -->
 
   <nav id="tabs">
@@ -45,10 +45,10 @@
   <button class="sub" id="vPrev">◀</button><button class="sub" id="vToday" title="今週の月曜から表示します（今日の列は黄色）">今週</button><button class="sub" id="vNext">▶</button>
   <span class="sep"></span>
   <select id="vRows" class="chartOnly" title="表の行を切り替えます。機械＝機械ごとの行に現場の棒／現場＝現場ごとの行に機械名の棒"><option value="machine">行：機械</option><option value="site">行：現場</option></select>
-  <select id="vCat"><option value="">分類：全部</option></select>
+  <select id="vCat" hidden><option value="">分類：全部</option></select>
   <button type="button" class="sub" id="vFoldAll" title="分類をぜんぶたたむ（見出しだけにする）">ぜんぶたたむ</button>
   <button type="button" class="sub" id="vOpenAll" title="たたんだ分類をぜんぶ開く">ぜんぶ開く</button>
-  <input id="vQ" placeholder="機械名で絞る" size="10">
+  <button type="button" class="sub" id="vQ">機械名で絞る</button>
   <label class="ck"><input type="checkbox" id="vUnused"> 使わない機械も</label>
   <span class="sep chartOnly"></span>
   <label class="chartOnly paint" title="先に現場を選んでおくと、空いている所をなぞるだけで、その現場の予約の線が引ける。空のときは、なぞった後に小窓で現場を選ぶ">線を引く現場
@@ -76,6 +76,7 @@
 </main>
 
 <div id="legend"></div>
+<div id="mfilt" hidden></div>
 <datalist id="siteList"></datalist><datalist id="svcList"></datalist><datalist id="realList"></datalist>
 
 <!-- 予約の小窓 -->
@@ -89,7 +90,7 @@
     </div>
     <div class="dbody">
     <div class="grid">
-      <label>機械</label><select id="rM"></select>
+      <label>機械</label><div id="rMW"><select id="rM" hidden></select><div id="rMPick" class="mpick"></div></div>
       <label>区分</label><span><label class="ck"><input type="radio" name="rK" value="昼" checked> ☀ 昼</label> <label class="ck"><input type="radio" name="rK" value="夜"> ☾ 夜</label></span>
       <label>行き先</label><input id="rSite" list="siteList" placeholder="現場名（機材センター・積置き・整備 なども）">
       <label id="rSvcL" hidden>整備の内容</label><span id="rSvcW" hidden><input id="rSvc" list="svcList" placeholder="点検・車検・クレーン検査 など（自由に書けます）"></span>
@@ -202,10 +203,10 @@
 <div id="toast" hidden></div>
 
 <script src="lib/msal-browser.min.js"></script>
-<script src="config.js?v=Vr001 11/30 21:31"></script>
-<script src="app.js?v=Vr001 11/30 21:31"></script>
-<script src="excel.js?v=Vr001 11/30 21:31"></script>
-<script src="bill.js?v=Vr001 11/30 21:31"></script>
+<script src="config.js?v=Vr001 11/30 21:45"></script>
+<script src="app.js?v=Vr001 11/30 21:45"></script>
+<script src="excel.js?v=Vr001 11/30 21:45"></script>
+<script src="bill.js?v=Vr001 11/30 21:45"></script>
 <script src="../common/appmenu.js"></script>
 </body>
 </html>

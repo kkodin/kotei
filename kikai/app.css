@@ -482,3 +482,28 @@ input[type=date],input[type=month],input[type=time],input[type=datetime-local],i
 .bar .tk.dup { background: #d50000; color: #fff; }
 .bar.conf .lbl::after { content: ""; }
 .bar .tk.dn { background: #fff; color: #6a1b9a; outline: 1px solid #6a1b9a; }
+/* 種別 → 機械名 のボタン（予約の小窓・機械名で絞る。2026-11-30） */
+dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(100vw - 20px)); }
+.mpick, #mfilt { font-size: calc(13px * var(--fs, 1)); }
+.mpc, .mpm { display: flex; flex-wrap: wrap; gap: 5px; }
+.mpm { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #c3cad2; }
+.mpsel { margin-bottom: 5px; }
+.mpsel .w { color: #b00020; font-weight: 700; }
+#rMPick button, #mfilt .mpc button, #mfilt .mpm button { padding: 5px 11px; border: 1px solid #b8c2cd; border-radius: 16px; background: #fff; color: #223; cursor: pointer; font-size: inherit; font-weight: 400; line-height: 1.3; }
+#rMPick button small, #mfilt button small { margin-left: 4px; opacity: .7; font-size: .85em; }
+#rMPick .mpc button.on, #mfilt .mpc button.on { background: #1f4e79; border-color: #1f4e79; color: #fff; font-weight: 700; }
+#rMPick .mpm button.on, #mfilt .mpm button.on { background: #ef7d1a; border-color: #ef7d1a; color: #fff; font-weight: 700; }
+#rMPick button:hover, #mfilt button:hover { border-color: #1f4e79; }
+#mfilt { position: fixed; z-index: 70; background: #fff; border: 1px solid #889; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 8px 10px 10px; width: min(600px, calc(100vw - 8px)); max-height: 70vh; overflow: auto; overscroll-behavior: contain; }
+#mfilt[hidden] { display: none; }
+#mfilt .mfh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#mfilt .mfh .note { flex: 1; }
+#chart svg.flow { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
+#chart svg.flow path { fill: none; stroke-width: 2.5; stroke-dasharray: 6 3; opacity: .9; }
+#chart svg.flow marker path { stroke: none; stroke-dasharray: none; }
+#vQ.on { background: #fff3c4; border-color: #e0a800; color: #5a3d00; font-weight: 700; }
+.mname .dk { color: #8a5a00; font-weight: 700; }
+.mname .dk.n { color: #2b3f86; }
+/* 行＝現場のいちばん下の空き行（2026-11-30） */
+.scells .addrow { position: absolute; left: 0; right: 0; border-top: 1px dashed #c9d1db; pointer-events: none; }
+.scells .addrow span { position: sticky; left: calc(var(--nw) + var(--kw) + 6px); display: inline-block; margin-left: 6px; font-size: calc(10.5px * var(--fs, 1)); line-height: var(--rh); color: #9aa5b1; }
