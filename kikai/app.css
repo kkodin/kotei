@@ -73,9 +73,9 @@ main { flex: 1; min-height: 0; position: relative; }
 .grp.shut { border-bottom-color: #c3ccd6; }
 .grp .gh { white-space: nowrap; overflow: visible; }
 .grp .gh { position: sticky; left: 0; width: calc(var(--nw) + var(--kw)); padding: 2px 6px; font-weight: 700; font-size: calc(12.5px * var(--fs, 1)); color: var(--head); background: #e9eef4; }
-.mach { position: relative; z-index: 1; display: flex; border-bottom: 1px solid #c3cad2; }
+.mach { position: relative; z-index: 1; display: flex; border-bottom: 2px solid #9aa5b1; }
 .mach.unused .mname { color: #999; }
-.mh { position: sticky; left: 0; z-index: 4; display: flex; flex: none; background: #fff; border-right: 1px solid #9aa5b1; }
+.mh { position: sticky; left: 0; z-index: 5; display: flex; flex: none; background: #fff; border-right: 1px solid #9aa5b1; }
 .mname { width: var(--nw); padding: 2px 6px; display: flex; flex-direction: column; justify-content: center; line-height: 1.2; overflow: hidden; border-right: 1px solid #e3e6ea; cursor: default; }
 .mname b { font-weight: 700; font-size: calc(13px * var(--fs, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mname .sp2 { font-size: calc(11px * var(--fs, 1)); color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -85,12 +85,18 @@ main { flex: 1; min-height: 0; position: relative; }
 .mname .rate.low i s { background: #ef7d1a; }
 .lks { width: var(--kw); display: flex; flex-direction: column; }
 .lk { display: flex; align-items: center; justify-content: center; font-size: calc(11px * var(--fs, 1)); color: #555; border-bottom: 1px dotted #d0d5db; }
-.lk.n { color: #1f3a8a; background: #f2f4fb; font-weight: 700; }
+.lk { flex-direction: column; line-height: 1; gap: 1px; font-weight: 700; }
+.lk i { font-style: normal; font-size: .95em; }
+/* 昼と夜をはっきり分ける（2026-11-27 ユーザー：昼夜を間違えて入れる人が多い）。昼＝黄色の帯・夜＝紺の帯（白い字）。夜の行は表も紺を薄く敷く */
+.lk.d { color: #8a5a00; background: #fff3c4; }
+.lk.n { color: #fff; background: #2b3f86; }
 .lk:last-child, .cells:last-child { border-bottom: 0; }
 .lanes { display: flex; flex-direction: column; }
 .cells { position: relative; border-bottom: 1px dotted #d0d5db;
   background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--dw) - 1px), #eef0f3 calc(var(--dw) - 1px) var(--dw)); cursor: crosshair; }
-.cells.n { background-color: rgba(31, 58, 138, .035); }
+.cells.n { background-color: rgba(43, 63, 134, .11); }
+.cells.n .bar { box-shadow: inset 0 -3px 0 rgba(10, 20, 70, .55); }   /* 夜の線は下に紺の線 */
+.ghost.n { outline: 2px solid #2b3f86; }
 .idle { position: absolute; top: 1px; bottom: 1px; background: var(--idle); border-radius: 2px; pointer-events: none; }
 .idle.past { opacity: .45; }
 
@@ -448,5 +454,22 @@ nav.appjump a:hover { background: #e8eef5; }
 dialog .dhead { touch-action: none; cursor: move; }
 dialog .dhead button { cursor: pointer; }
 @media print { #wbub, .wpin, .wband { display: none !important; } }
+
+/* 予約の小窓の 昼／夜 は大きな切り替えにする（昼＝黄・夜＝紺） */
+label.ck:has(input[name=rK]) { padding: 4px 14px; border: 2px solid #c3cad2; border-radius: 16px; font-weight: 700; cursor: pointer; }
+label.ck:has(input[name=rK]) input { display: none; }
+label.ck:has(input[name=rK][value=昼]:checked) { background: #fff3c4; border-color: #e0a800; color: #8a5a00; }
+label.ck:has(input[name=rK][value=夜]:checked) { background: #2b3f86; border-color: #2b3f86; color: #fff; }
+/* 候補から選ぶ欄の一覧（datalist の代わり） */
+#combo { position: fixed; z-index: 60; background: #fff; border: 1px solid #889; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.22); overflow: auto; overscroll-behavior: contain; padding: 2px 0; max-width: min(460px, calc(100vw - 8px)); }
+#combo[hidden] { display: none; }
+#combo div { padding: 5px 10px; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; align-items: baseline; }
+#combo div small { color: #777; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+#combo div.cur { font-weight: 700; }
+#combo div.cur::before { content: "✓"; color: var(--head); }
+#combo div.hi, #combo div:hover { background: #e8f0fb; }
+#combo p { margin: 6px 10px; }
+/* 候補から選ぶ欄は右に ▼ を描く（どこを押しても候補が全部出る。2026-11-30 ユーザー：三角を押しても出ない） */
+input[data-list] { padding-right: 22px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23333'/%3E%3C/svg%3E") no-repeat right 7px center; cursor: pointer; }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}

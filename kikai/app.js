@@ -575,7 +575,7 @@ function renderChart() {
       <div class="mname" title="${esc(mLabel(m) + (m.メモ ? "\n" + m.メモ : "") + "\n稼働 " + used + "日／平日 " + wd + "日")}">
         <b>${esc(m.名前)}</b>${(m.台数 || 1) > 1 ? `<span class="cnt">在庫 ${m.台数}台</span>` : ""}<span class="sp2">${esc(m.規格 || "")}${m.メモ ? "　" + esc(m.メモ) : ""}</span>
         <span class="rate${rate < 50 ? " low" : ""}"><i><s style="width:${rate}%"></s></i>${rate}%</span></div>
-      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : ""}" style="height:${l.n * rh + l.off}px;padding-top:${l.off}px">${l.k}</div>`).join("")}</div>
+      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : " d"}" style="height:${l.n * rh + l.off}px;padding-top:${l.off}px" title="${l.k === "夜" ? "夜の行" : "昼の行"}"><i>${l.k === "夜" ? "☾" : "☀"}</i>${l.k}</div>`).join("")}</div>
     </div><div class="lanes">`);
     lanes.forEach(l => {
       h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.n * rh + l.off}px">`);
@@ -758,7 +758,8 @@ function dragMove(x, y, sameM = false) {
     if (!g) { g = document.createElement("div"); g.className = "ghost"; drag.cells.appendChild(g); }
     const a = Math.min(drag.d0, di), b = Math.max(drag.d0, di), days = rangeDays();
     g.style.left = a * dw + "px"; g.style.width = (b - a + 1) * dw + "px"; g.style.top = "2px";
-    g.textContent = (S.paint || "") + " " + md(days[a]) + "〜" + md(days[b]);
+    g.textContent = (drag.lane.k === "夜" ? "☾夜 " : "☀昼 ") + (S.paint || "") + " " + md(days[a]) + "〜" + md(days[b]);
+    g.classList.toggle("n", drag.lane.k === "夜");
     return;
   }
   const dd = di - drag.d0; drag.dd = dd;
@@ -1004,6 +1005,12 @@ const resAuthor = r => { const m = String(r.更新 || "").match(/\d+:\d+:\d+\s+(
 const isBoss = () => DEMO || WISH_BOSS.some(n => nm(me.name).includes(nm(n)));
 const canGive = w => isBoss() || wishRes(w).some(r => resAuthor(r) && nm(resAuthor(r)) === nm(me.name));
 const canDrop = w => isBoss() || nm(w.人) === nm(me.name);
+const canDel = w => w.状態 !== "相談中" && (canDrop(w) || canGive(w));   // 決着した（譲った・断った・取り下げた）吹き出しを消す（2026-11-27 ユーザー）
+function delWish(w) {
+  if (!canDel(w) || !confirm(`この吹き出し（${w.現場} が使いたい ${md(w.開始)}〜${md(w.終了)}・${w.状態}）を消します。やり取りも消えます（元に戻すで戻せます）。よろしいですか？`)) return;
+  const id = w.id; if (WB.id === id) closeWish();
+  commit(d => { d.使いたい = (d.使いたい || []).filter(x => x.id !== id); });
+}
 const wishState = w => w.状態 === "相談中" ? `相談中 ${w.やり取り.length}` : w.状態 === "譲る" ? "✔譲った" : w.状態 === "断る" ? "断った" : "取り下げ";
 function wishHtml(w, from, N, dw, off) {
   const s = Math.max(0, dayDiff(from, w.開始)), e = Math.min(N - 1, dayDiff(from, w.終了)), c = wishColor(w), fin = w.状態 !== "相談中";
@@ -1084,10 +1091,13 @@ function renderWish() {
       <button type="button" data-a="give" ${canGive(w) ? "" : "disabled"} title="譲るを押せる人：その予約を入れた人・${who}">譲る（線を付け替え）</button>
       <button type="button" class="danger" data-a="ng" ${canGive(w) ? "" : "disabled"} title="断るを押せる人：その予約を入れた人・${who}">断る</button>
       <button type="button" class="sub" data-a="drop" ${canDrop(w) ? "" : "disabled"} title="取り下げを押せる人：申し入れた人・${who}">取り下げ</button></div>
-      ${canGive(w) ? "" : `<div class="note wbn">譲る・断るを押せるのは、その予約を入れた人と ${who} です</div>`}` : ""}`;
+      ${canGive(w) ? "" : `<div class="note wbn">譲る・断るを押せるのは、その予約を入れた人と ${who} です</div>`}`
+    : `<div class="wbf"><span class="note" style="flex:1">${w.状態 === "譲る" ? "譲りました" : w.状態 === "断る" ? "断りました" : "取り下げました"}。もう要らなければ消せます</span>
+      <button type="button" class="danger" data-a="del" ${canDel(w) ? "" : "disabled"} title="消せる人：申し入れた人・その予約を入れた人・${who}">この吹き出しを消す</button></div>`}`;
   const q = a => b.querySelector(`[data-a=${a}]`);
   const say = (txt, fn) => { const t = nowText(), id = w.id, by = me.name; commit(d => { const x = d.使いたい.find(y => y.id === id); if (!x) return; if (fn) fn(x, d); x.やり取り.push({ 人: by, 時刻: t, 文: txt }); }); };
   q("x").onclick = closeWish;
+  if (q("del")) q("del").onclick = () => delWish(w);
   q("send").onclick = () => { const v = $("wbIn").value.trim(); if (!v) return; $("wbIn").value = ""; say(v); };
   $("wbIn").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); q("send").click(); } };
   if (open) {
@@ -1564,7 +1574,7 @@ function renderSum() {
       ws.map(w => { const l = w.やり取り[w.やり取り.length - 1] || {};
         return `<tr><td>${w.状態 === "相談中" ? "<b>相談中</b>" : w.状態}</td><td>${esc(mLabel(machine(w.機械)))}</td><td>${w.区分}</td><td class="small">${md(w.開始)}〜${md(w.終了)}</td>
         <td>${esc(nowOf(w))}</td><td>${esc(w.現場)}</td><td class="small">${esc(w.人)}<br>${esc(w.作成 || "")}</td><td class="n">${w.やり取り.length}</td>
-        <td class="small">${esc(l.人 || "")}：${esc(l.文 || "")}</td><td><button class="sub" data-wish="${w.id}">表で開く</button></td></tr>`; }).join("") + `</table>`
+        <td class="small">${esc(l.人 || "")}：${esc(l.文 || "")}</td><td><button class="sub" data-wish="${w.id}">表で開く</button>${canDel(w) ? ` <button class="danger" data-wdel="${w.id}">消す</button>` : ""}</td></tr>`; }).join("") + `</table>`
       : `<p class="note">使いたい（申し入れ）はありません。稼働表で予定の入っている線を右クリック（指は線を選んでもう1回タップ）→「この機械を使いたい（申し入れ）」で入れます。</p>`;
     csv = [["状態", "機械", "区分", "開始", "終了", "いま（もと）の現場", "使いたい現場", "申し入れた人", "申し入れた日時", "やり取り"],
       ...ws.map(w => [w.状態, mLabel(machine(w.機械)), w.区分, w.開始, w.終了, nowOf(w), w.現場, w.人, w.作成 || "", w.やり取り.map(x => `${x.人}（${x.時刻}）${x.文}`).join(" ／ ")])];
@@ -1616,6 +1626,7 @@ function renderSum() {
   el.innerHTML = head + body;
   el.querySelectorAll("[data-by]").forEach(b => b.onclick = () => { S.sumBy = b.dataset.by; saveView(); renderSum(); });
   el.querySelectorAll("[data-wish]").forEach(b => b.onclick = () => showWishOnChart(b.dataset.wish));
+  el.querySelectorAll("[data-wdel]").forEach(b => b.onclick = () => { const w = D.使いたい.find(x => x.id === b.dataset.wdel); if (w) delWish(w); });
   el.querySelectorAll("[data-ng]").forEach(b => b.onclick = () => { const r = D.予約.find(x => x.id === b.dataset.ng); if (r) openRes(r, {}, true); });
   if ($("sSort")) $("sSort").onchange = () => { S.sumSort = $("sSort").value; saveView(); renderSum(); };
   $("sCsv").onclick = () => download(`自社機械_${{ machine: "機械ごと", site: "現場ごと", nego: "特別単価", wish: "使いたい" }[S.sumBy]}_${from}_${to}.csv`,
@@ -2062,3 +2073,82 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { pull(); checkVersion(); } });
 }
 start();
+
+/* ---------- 候補から選ぶ欄（2026-11-27 ユーザー：線を引く現場・行き先など、字が入っているとプルダウンが出ず、押して選べない） ----------
+   ブラウザの datalist は、入っている字で候補を絞るので、字があると一覧が出ない（同じ名前だけ・何も出ない）。
+   → list の付いた欄は datalist を使わず（list を data-list に移す）、押す・入る＝候補を全部出す（いまの名前に ✓）。打つと、その字を含む候補に絞る。
+   選ぶと input と change の合図を出す（今までの処理がそのまま動く）。外を押す・窓を移る・Esc・Tab で閉じる（ドロップダウンの共通ルール）。
+   小窓（dialog）の中の欄は、一覧を小窓の中に置く（小窓の外に置くと小窓の下に隠れて押せない）。 */
+const CB = { el: null, input: null, items: [], hi: -1 };
+const cbNorm = v => String(v ?? "").normalize("NFKC").toLowerCase().replace(/\s/g, "");
+function cbPrep(inp) { if (inp.hasAttribute("list")) { inp.dataset.list = inp.getAttribute("list"); inp.removeAttribute("list"); inp.autocomplete = "off"; } }
+function cbOptions(inp) {
+  const dl = document.getElementById(inp.dataset.list); if (!dl) return [];
+  const seen = new Set();
+  return [...dl.options].map(o => ({ v: o.value, l: o.label && o.label !== o.value ? o.label : "" })).filter(o => o.v && !seen.has(o.v) && seen.add(o.v));
+}
+function cbOpen(inp, filter) {
+  if (CB.input !== inp) cbClose();
+  CB.input = inp;
+  const host = inp.closest("dialog") || document.body;
+  if (!CB.el || CB.el.parentNode !== host) {
+    CB.el?.remove(); CB.el = document.createElement("div"); CB.el.id = "combo"; host.appendChild(CB.el);
+    CB.el.addEventListener("pointerdown", e => e.preventDefault());   // 欄から入力を外さない
+    CB.el.addEventListener("click", e => { const it = e.target.closest("[data-i]"); if (it) cbPick(+it.dataset.i); });
+    CB.el.addEventListener("wheel", e => { const c = CB.el; if ((e.deltaY < 0 && c.scrollTop <= 0) || (e.deltaY > 0 && c.scrollTop + c.clientHeight >= c.scrollHeight - 1)) e.preventDefault(); }, { passive: false });
+  }
+  const all = cbOptions(inp), q = filter ? cbNorm(inp.value) : "", cur = inp.value.trim();
+  CB.items = q ? all.filter(o => cbNorm(o.v + " " + o.l).includes(q)) : all;
+  CB.hi = CB.items.findIndex(o => o.v === cur);
+  CB.el.innerHTML = CB.items.length ? CB.items.map((o, i) => `<div data-i="${i}" class="${o.v === cur ? "cur" : ""}${i === CB.hi ? " hi" : ""}">${esc(o.v)}${o.l ? `<small>${esc(o.l)}</small>` : ""}</div>`).join("")
+    : `<p class="note">${all.length ? "合う候補がありません（このまま入れられます）" : "候補がありません"}</p>`;
+  CB.el.hidden = false;
+  const r = inp.getBoundingClientRect(), below = innerHeight - r.bottom - 8, h = Math.min(320, Math.max(below, r.top - 8));
+  CB.el.style.minWidth = Math.max(r.width, 220) + "px"; CB.el.style.maxHeight = h + "px";
+  CB.el.style.left = Math.max(4, Math.min(r.left, innerWidth - CB.el.offsetWidth - 4)) + "px";
+  CB.el.style.top = (below >= Math.min(200, CB.el.offsetHeight) ? r.bottom + 2 : Math.max(4, r.top - 2 - CB.el.offsetHeight)) + "px";
+  CB.el.querySelector(".hi")?.scrollIntoView({ block: "nearest" });
+}
+function cbClose() { if (CB.el) CB.el.hidden = true; CB.input = null; CB.items = []; CB.hi = -1; }
+function cbPick(i) {
+  const inp = CB.input, o = CB.items[i]; if (!inp || !o) return;
+  inp.value = o.v; cbClose();
+  inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function cbMove(d) {
+  if (!CB.items.length) return;
+  CB.hi = (CB.hi + d + CB.items.length) % CB.items.length;
+  CB.el.querySelectorAll("[data-i]").forEach((x, i) => x.classList.toggle("hi", i === CB.hi));
+  CB.el.querySelector(".hi")?.scrollIntoView({ block: "nearest" });
+}
+document.querySelectorAll("input[list]").forEach(cbPrep);
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+  if (n.nodeType !== 1 || n.id === "combo") return;
+  if (n.matches("input[list]")) cbPrep(n); n.querySelectorAll?.("input[list]").forEach(cbPrep);
+}))).observe(document.body, { childList: true, subtree: true });
+document.addEventListener("pointerdown", e => {
+  const inp = e.target.closest?.("input[data-list]");
+  if (inp) { setTimeout(() => { if (document.activeElement === inp) cbOpen(inp, false); }, 0); return; }   // 押すたびに全部出す
+  if (CB.el && !CB.el.hidden && !CB.el.contains(e.target)) cbClose();
+});
+document.addEventListener("focusin", e => {
+  const inp = e.target.closest?.("input[data-list]");
+  if (inp && CB.input !== inp && e.isTrusted && inp.matches(":focus-visible, :hover")) cbOpen(inp, false);
+  else if (!inp && CB.el && !CB.el.contains(e.target)) cbClose();
+});
+document.addEventListener("input", e => { if (e.isTrusted && e.target.matches?.("input[data-list]")) cbOpen(e.target, true); });
+document.addEventListener("keydown", e => {
+  if (!CB.input || e.target !== CB.input) {
+    if (e.target.matches?.("input[data-list]") && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); cbOpen(e.target, false); }
+    return;
+  }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (CB.el.hidden) cbOpen(CB.input, false); else cbMove(e.key === "ArrowDown" ? 1 : -1); }
+  else if (e.key === "Enter" && !e.isComposing && !CB.el.hidden && CB.hi >= 0) { e.preventDefault(); cbPick(CB.hi); }
+  else if (e.key === "Escape" && !CB.el.hidden) { e.preventDefault(); e.stopPropagation(); cbClose(); }
+  else if (e.key === "Tab") cbClose();
+}, true);
+addEventListener("blur", cbClose);
+addEventListener("resize", cbClose);
+document.addEventListener("scroll", e => { if (CB.el && !CB.el.hidden && !CB.el.contains(e.target)) cbClose(); }, true);
+new MutationObserver(() => { if (CB.input && (!CB.input.isConnected || (CB.input.closest("dialog") && !CB.input.closest("dialog[open]")))) cbClose(); })
+  .observe(document.body, { attributes: true, subtree: true, attributeFilter: ["open"] });
