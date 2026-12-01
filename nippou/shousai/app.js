@@ -133,7 +133,7 @@ function ensureDay() {
 // 中身のある日か（空の日は保存しない）
 // 2026-11-18 ユーザー：現場名と記入者が入っていれば、ほかに何も書いていなくても保存する（記入者・（本社）✓ も中身に数える）
 function hasData(d) {
-  if (!d) return false;
+  if (!d || d.仮) return false;   // 仮：見るだけで、工事日報の行から用紙に入れて見せているだけの日（保存しない・集計しない。link.js linkPreview）
   if (d.担当者 || d.本社 || d.天気 || d.気温 || d.備考 || d.サイン || (d.未使用機材 || []).length) return true;
   return [...d.上, ...d.下, ...(d.外注 || []), ...(d.車 || [])].some(r => r && r.some(v => v !== "" && v != null));
 }
@@ -259,8 +259,11 @@ function withGai(d) {
 }
 // 常用／請負（2026-11-03 ユーザー）：現場の 形態、その日だけ変えるなら 日.形態。決めていない現場は開いたときに選ばせる（askForm）。常用でない日は金額に入れない。
 // 前回の設定を保持：選んだ区分を 現場.前回形態 に覚え、新しく書く日に入れる（日.形態）。前に書いた日は変わらない
-const formOf = (s, x) => ((s.日[x] || {}).形態) || s.形態 || "";
-const nextForm = s => s.前回形態 || s.形態 || "";
+// 区分（常用・請負）。2026-11-21 ユーザー：常用の現場でないのに ✓（今の常用現場は 塩浜立体・新宿南部だけ）
+//  ・工事日報の現場設定がある現場（s.形態共有）はそれが正本。その日に手で付け外しした日（日.形態手）だけ日ごとの区分
+//  ・現場設定の無い現場は今までどおり（前の日報の常用の金額を変えない）
+const formOf = (s, x) => { const d = s.日[x] || {}; if (d.形態手) return d.形態 || ""; if (s.形態共有) return s.形態 || ""; return d.形態 || s.形態 || ""; };
+const nextForm = s => s.形態共有 ? s.形態 || "" : s.前回形態 || s.形態 || "";
 /* 1日の入力ページ（2026-10-31 ユーザー：作業内容・人員・機械が多くて1ページに収まらない日は、入力ページを足せる）。
    ページ p は 上[p*5〜]・下[p*16〜]・車[p*3〜] の行（集計はページに関係なく全部の行）。d.頁＝ページの数（足した空のページも数える）。
    何も書いていないページは、ページ・日・現場を移るときに「消しますか」と聞く。 */
@@ -850,10 +853,14 @@ function rowOp(key, op, r, n) {
 function colWords(key, c, row) {
   if (key === "gai") return colWords("dn", c, row);
   const s = site(); if (!s) return [];
-  // 会社を先に入れた行は、その会社の人だけを出す（2026-11-17 ユーザー：会社から絞る流れ）。合う人がいなければ全員
+  // 会社を先に入れた行は、その会社の人だけを出す（2026-11-17 ユーザー：会社から絞る流れ）。合う人がいなければ空（他社・自社を出さない）
   if (key === "dn" && c === 0 && row && row[12]) {
-    const all = colWords("dn", 0, null), want = loose(row[12]), hit = all.filter(n => loose(companyOf(n, s) || "") === want);
-    return hit.length ? hit : all;
+    const want = loose(row[12]), pool = new Set();
+    s.作業員.forEach(w => w.名前 && pool.add(masterName(w.名前)));
+    DB.現場.forEach(x => (x.作業員 || []).forEach(w => w.名前 && pool.add(masterName(w.名前))));
+    MS.社員.forEach(n => n && pool.add(n)); MS.従業員.forEach(n => n && pool.add(n)); MS.外注業者.forEach(n => n && pool.add(n));
+    for (const dd of Object.values(s.日)) (dd[ARR[key]] || []).forEach(r => r && r[0] && pool.add(r[0]));
+    return [...pool].filter(n => loose(companyOf(n, s) || "") === want).sort((a, b) => a.localeCompare(b, "ja"));
   }
   const cnt = new Map(), add = (v, w = 1) => { if (v) cnt.set(v, (cnt.get(v) || 0) + w); };
   if (key === "dn" && c === 0) {
@@ -863,7 +870,15 @@ function colWords(key, c, row) {
   }
   if ((key === "dn" && c === 3) || (key === "up" && c === 0)) siteKou(s).forEach(k => add(k, 50));
   if (key === "dn" && c === 5) { s.機材.forEach(m => add(m.名前, 100)); MS.機械.forEach(m => add(m.名前, 50)); }
-  if (key === "dn" && c === 12) companies(s).forEach(x => add(x, 100));
+  if (key === "dn" && c === 12) {
+    const used = new Map(), inc = (v, w = 1) => { if (v) used.set(v, (used.get(v) || 0) + w); };
+    inc(SELF, 1e6);
+    s.作業員.forEach(w => inc(w.会社, 10));
+    Object.values(s.日).forEach(dd => rowsOf(dd).forEach(r => r && inc(r[12], 1)));
+    const top = [...used.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")).map(x => x[0]);
+    const rest = companies(s).filter(x => !used.has(x)).sort((a, b) => a.localeCompare(b, "ja"));
+    return [...top, ...rest];
+  }
   if (key === "dn" && c === 13) owners(s).forEach(x => add(x, 100));
   if (key === "dn" && c === 6) { s.機材.forEach(m => add(m.規格, 100)); MS.機械.forEach(m => add(m.規格, 50)); }
   if (key === "dn" && c === 14) { add("昼", 1000); add("夜", 999); }
@@ -1006,9 +1021,7 @@ function buildSheet() {
     const s = site(), v = $("hForm").checked ? "常用" : "請負";
     if (!s) { $("hForm").checked = false; toast("先に「現場名」を押して現場を選んでください", 4000); return; }
     if (!canEdit()) { refreshSheet(); return; }
-    const d0 = day();
-    if (hasData(d0)) { pushUndo(); d0.形態 = v; d0.更新 = now(); }   // まだ書いていない日は覚えるだけ（書き始めたときに入る）
-    s.前回形態 = v; s.設定更新 = now();
+    pushUndo(); const d0 = ensureDay(); d0.形態 = v; d0.形態手 = true; d0.更新 = now();   // その日だけ（現場の区分は工事日報の現場設定で決める。2026-11-21）
     save(); renderPickers(); refreshSheet();
   });
   // （本社）✓（2026-11-18 ユーザー：本社勤務だが、この現場の仕事として扱う日。現場名が「本社」のときは出さない）。日.本社 = true
@@ -1028,8 +1041,9 @@ function refreshSheet() {
   const s = site(), d = day();
   $("hGen").textContent = gen() ? genName(gen()) : "";   // 元請業者は現場名から出る（2026-11-18 ユーザー：元請は入れなくてよい。押しても何も起きない）
   // 現場名（押すと「現場名を選ぶ」）。右に（本社）✓（現場名が本社のときは出さない）
-  { const hon = s && !isHonshaSite(s), on = !!(d && d.本社);
-    $("hSite").innerHTML = s ? esc(s.名前) + (hon ? `<label class="honChk${on ? " on" : ""}" title="本社勤務だが、この現場の仕事として扱う日に付けます（工事日報では「本社（${esc(s.略称 || s.名前)}）」）"><input type="checkbox" id="hHon"${on ? " checked" : ""}${RO ? " disabled" : ""}>（本社）</label>` : "") : signedIn() ? "" : "（右上の「サインイン」をすると現場が出ます）"; }
+  { const hon = s && !isHonshaSite(s), on = !!(d && d.本社) || (!d && typeof LK !== "undefined" && LK.entry && LK.entry.hon && LK.entry.site === UI.site && LK.entry.k === UI.day);   // 本社（現場名）の行から開いた日は、日報ができる前から ✓
+    // 2026-11-21 ユーザー：阿久和南道路改良を押したのに現場名が造成工事 → 画面は「略称＋現場コード」（正式名は出さない。印刷・Excel は今までどおり）
+    $("hSite").innerHTML = s ? esc(s.略称 || s.名前) + (s.コード ? `<small class="formal">${esc(s.コード)}</small>` : "") + (hon ? `<label class="honChk${on ? " on" : ""}" title="本社勤務だが、この現場の仕事として扱う日に付けます（工事日報では「本社（${esc(s.略称 || s.名前)}）」）"><input type="checkbox" id="hHon"${on ? " checked" : ""}${RO ? " disabled" : ""}>（本社）</label>` : "") : signedIn() ? "" : "（右上の「サインイン」をすると現場が出ます）"; }
   $("hDate").textContent = jpDate(UI.day);
   // 常用 ✓（2026-11-18）。現場設定（工事日報で決めた区分）から入ったときは、どこから入ったかを欄の説明（マウスを乗せると出る）と下の小さな字で知らせる。本社では出さない
   { const v = !s ? "" : hasData(d) ? formOf(s, UI.day) : nextForm(s);
@@ -1047,7 +1061,7 @@ function refreshSheet() {
   $("hWx").innerHTML = `<option value="">　</option>` + wxs.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
   $("hWx").value = wx;
   if (document.activeElement !== $("hTmp")) $("hTmp").value = d ? d.気温 : "";
-  if (document.activeElement !== $("hTan")) $("hTan").value = d ? d.担当者 : (ME && ME.名前) || "";   // 新規の日報（まだ書いていない日）の記入者＝編集している人。書き始めると日報に入る（writer.js の ensureDay）
+  if (document.activeElement !== $("hTan")) $("hTan").value = d ? d.担当者 : (typeof entryWriterShown === "function" && entryWriterShown() !== null) ? entryWriterShown() : (ME && ME.名前) || "";   // 工事日報で押した行から開いたときは、その行の人（2026-11-21）   // 新規の日報（まだ書いていない日）の記入者＝編集している人。書き始めると日報に入る（writer.js の ensureDay）
   $("hTan").placeholder = s && s.担当者 ? "前回 " + s.担当者 : "";   // 記入者は日によって替わる（2026-10-31 ユーザー）。前回の人は薄い字で見せるだけ
   { const n = pageCount(d); if ((UI.pg || 0) > n - 1) UI.pg = n - 1;
     $("pgNo").textContent = n > 1 ? `（${(UI.pg || 0) + 1}／${n}ページ）` : "";
@@ -1075,7 +1089,7 @@ function renderTabs() {
   $("tabs").innerHTML = h.join("");
   const on = $("tabs").querySelector(".on"); on && on.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-$("tabs").addEventListener("click", e => { const b = e.target.closest("[data-d]"); if (b) setDay(b.dataset.d); });
+$("tabs").addEventListener("click", e => { const b = e.target.closest("[data-d]"); if (b) tabDay(b.dataset.d); });   // 2026-11-21：ほかの人の日報を見ているときは、その人の日報へ（writer.js tabDay）
 $("tPrev").onclick = () => setDay(addD(period(UI.day)[0], -1));
 $("tNext").onclick = () => setDay(addD(period(UI.day)[1], 1));
 
@@ -1176,7 +1190,38 @@ $("fRes").addEventListener("click", e => {
 // 選択した日からコピー（2026-10-31 ユーザー：カレンダーで日報の入っている日を選び、中身を見せてからコピーしてよいか聞く）
 $("bCopyPrev").onclick = () => dayCopyOpen();
 // 作業日報の題の左「作業内容をコピー」（2026-11-17 ユーザー）：ほかの日から写す窓
-document.addEventListener("click", e => { if (!e.target.closest("#bCopyWork")) return; if (!site()) { toast("先に区分と現場名を選んでください", 4000); if (formMissing()) blinkForm(); return; } if (!canEdit()) return; dayCopyOpen(); });
+// 2026-11-21 ユーザー：区分・現場名を先に選ばなくてもコピーできるように → 現場が無いときは、ほかの日の日報（どの現場でも）から選ぶ。
+// 選んだ日報の現場を、この日の現場にしてからコピーの確認（copyPreview）へ
+document.addEventListener("click", e => { if (!e.target.closest("#bCopyWork")) return; if (!canEdit()) return; if (!site()) return copyAnyOpen(); dayCopyOpen(); });
+function copyAnyOpen() {
+  detailCommit();
+  const me = nk(myName()), all = [];
+  DB.現場.forEach(s => Object.entries(s.日 || {}).forEach(([k, d]) => {
+    if (k === UI.day || !hasData(d) || !(d.上 || []).some(r => r && r[1]) && !rowsOf(d).some(r => r && r[0])) return;
+    all.push({ s, k, d, mine: !!me && (nk(d.担当者 || "") === me || rowsOf(d).some(r => r && r[0] && nk(r[0]) === me)) });
+  }));
+  if (!all.length) { toast("コピー元の日報がありません"); return; }
+  all.sort((a, b) => (b.mine - a.mine) || (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
+  const draw = q => {
+    const L = all.filter(x => !q || kKey(siteLabel(x.s) + (x.d.担当者 || "")).includes(kKey(q))).slice(0, 60);
+    $("copyAnyList").innerHTML = L.length ? L.map(x => { const w = (x.d.上 || []).filter(r => r && r[1]).map(r => r[1]).join("、");
+      return `<button type="button" class="sub cpany" data-ca="${esc(x.s.id)}|${x.k}"><b>${jpDate(x.k)}（${WD[wd(x.k)]}）　${esc(siteLabel(x.s))}</b><small>記入：${esc(x.d.担当者 || "―")}${x.mine ? "（自分）" : ""}${w ? "　" + esc(w.length > 40 ? w.slice(0, 40) + "…" : w) : ""}</small></button>`; }).join("") : `<p class="note">当てはまる日報がありません</p>`;
+  };
+  $("eTtl").textContent = `どの日報から ${jpDate(UI.day)} にコピーしますか？`;
+  $("eBody").innerHTML = `<p class="note">現場名をまだ選んでいないので、ほかの日の日報から選びます（自分が書いた・入っていた日報が先）。選んだ日報の現場が、この日の現場になります。</p>
+    <input type="search" id="copyAnyQ" placeholder="現場名・記入者で絞り込み" autocomplete="off" style="width:100%;margin:4px 0 8px">
+    <div id="copyAnyList" class="cpanylist"></div><div class="btns"><span class="sp"></span><button type="button" class="sub" data-close>やめる</button></div>`;
+  openDlg($("dEdit"));
+  $("eBody").onkeydown = null;
+  draw("");
+  $("copyAnyQ").oninput = () => draw($("copyAnyQ").value.trim());
+  $("copyAnyList").onclick = e => {
+    const b = e.target.closest("[data-ca]"); if (!b) return;
+    const [sid, k] = b.dataset.ca.split("|"), to = UI.day;
+    closeDlg($("dEdit")); UI.detailView = "site"; detailSelectSite(sid, to);
+    if (site() && site().id === sid && hasData(site().日[k])) copyPreview(k);
+  };
+}
 // 写すもの：作業予定（完了報告は写さない）・作業員と使用機材・材料の行・ページの数。天気・気温・記入者・高速・燃料は写さない
 function copyPreview(x) {
   const s = site(), p = s.日[x], cur = day(), T = (t, rows) => rows.length ? `<h4 class="mh">${t}</h4><table class="sm cpv">${rows.join("")}</table>` : "";
@@ -1670,9 +1715,12 @@ async function formGet() {
   return { doc: await b.json(), eTag: m.eTag };
 }
 const formKey = s => s.コード ? "c:" + s.コード : "n:" + nk(s.略称 || s.名前);
+// 日時の文字（2026/11/4 16:39:15・2026-11-10 18:00:10）を数に。無ければ 0
+const tOfStr = v => { const m = /(\d{4})\D(\d{1,2})\D(\d{1,2})(?:\D+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/.exec(String(v || "")); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime() : 0; };
+// 2026-11-21 ユーザー：常用の現場以外に常用 ✓ が付いていた（詳細日報に前の「常用」が残り、工事日報で決めた「請負」より先に出ていた）→ 現場設定の方が新しければそちらにする
 async function formLoad() {
   if (DEMO || !signedIn()) { FORM_READY = true; askForm(); return; }
-  try { const { doc } = await formGet(); let ch = false; DB.現場.forEach(s => { const x = (doc.現場 || {})[formKey(s)]; if (!s.形態 && x && x.形態) { s.形態 = x.形態; s.形態の元 = "工事日報の現場設定" + (x.だれ ? "・" + String(x.だれ).replace(/[\s　]/g, "") : "") + (x.更新 ? " " + String(x.更新).slice(0, 10) : ""); ch = true; } }); if (ch) { save(); renderPickers(); } }
+  try { const { doc } = await formGet(); let ch = false; DB.現場.forEach(s => { const x = (doc.現場 || {})[formKey(s)]; if (x && x.形態 && (s.形態 !== x.形態 || s.前回形態 !== x.形態 || !s.形態共有)) { s.形態 = x.形態; s.前回形態 = x.形態; s.形態共有 = true; s.設定更新 = x.更新 || s.設定更新; s.形態の元 = "工事日報の現場設定" + (x.だれ ? "・" + String(x.だれ).replace(/[\s　]/g, "") : "") + (x.更新 ? " " + String(x.更新).slice(0, 10) : ""); ch = true; } }); if (ch) { save(); renderPickers(); } }
   catch (e) { console.warn("現場設定を読めませんでした", e); }
   finally { FORM_READY = true; refreshSheet(); askForm(); }
 }
@@ -1881,6 +1929,8 @@ const saveME = () => { try { localStorage.setItem(MEKEY, JSON.stringify(ME)); } 
 saveME();
 const STALE = 3 * 60 * 1000;
 const LOCK = { site: null, mine: false, eTag: null, busy: false, req: 0, wait: false, asked: 0, done: 0 };   // req：交代を頼んだ時刻／wait：使い終わるのを待つ／asked・done：頼みを見た・答えた（編集中の側）
+// 2026-11-21 ユーザー：過去の日誌を閲覧しているだけ → 工事日報から現場・日を決めて開いたとき（?open=entry&code|name）は見るだけで開く。上の「編集する」を押した人が直す
+let VIEW_FIRST = (q => q.get("open") === "entry" && !!(q.get("code") || q.get("name")))(new URLSearchParams(location.search));
 let RO = null;   // null＝直せる／{ by:{名前,開始,いつ} }＝ほかの人が使用中／{ self:true }＝自分で見るだけにした／{ gone:true, by }＝使っていた人が終わった
 const lockName = id => "使用中_" + id + ".json";
 // 同じ人か：サインインしたアカウントで見る（PC と iPad の両方で同じ人が開いても、別の人とみなさない。2026-10-31 ユーザー）。
@@ -1899,9 +1949,12 @@ function canEdit() {
   return false;
 }
 function setRO(v) {
-  RO = v;
+  const was = RO; RO = v;
+  // 見るだけ → 編集：見せていた仮の日報（工事日報の行の中身）を、そのまま正式な日報にする（2026-11-21）
+  if (was && !RO) { const d0 = day(); if (d0 && d0.仮) { delete d0.仮; d0.更新 = now(); save(); } }
+  if (!!was !== !!RO) setTimeout(() => { refreshSheet(); }, 0);   // 見るだけ ⇔ 編集 が替わったら描き直す（編集にしたら工事日報の行を入れる・見るだけの知らせを出す。2026-11-21）
   document.body.classList.toggle("ro", !!RO);
-  ["hWx", "hTmp", "hTan", "hBikou"].forEach(id => { if ($(id)) $(id).disabled = !!RO; });
+  ["hWx", "hTmp", "hBikou"].forEach(id => { if ($(id)) $(id).disabled = !!RO; });   // 記入者の欄（hTan）は閲覧のみでも押せる：押すと人を選んでその人の日報に切り替える（2026-11-21 ユーザー）
   const bar = $("roBar");
   if (!RO) { bar.hidden = true; }
   else {
@@ -1919,9 +1972,11 @@ function setRO(v) {
   $("bRo").className = "sub rotg" + (RO ? " on" : "");
 }
 async function takeLock(force, fromSelf) {
+  if (fromSelf || force) VIEW_FIRST = false;   // 「編集する」を押した
   const id = UI.site;
   if (LOCK.site && LOCK.site !== id && LOCK.mine) releaseLock(LOCK.site);
   LOCK.site = id; LOCK.mine = false; LOCK.eTag = null;
+  if (id && VIEW_FIRST) { setRO({ self: true }); return; }   // 工事日報から開いたときは見るだけ（札を取らない）。上の「編集する」で直す
   if (!id || !signedIn()) { setRO(null); return; }
   if (!ME.名前) { askName(); return; }
   if (LOCK.busy) return; LOCK.busy = true;

@@ -55,10 +55,14 @@ function detailRenderPickers() {
     ss.map(s => `<option value="${esc(s.id)}"${s.id === UI.site ? " selected" : ""}>${esc(siteLabel(s))}${s.完了 ? "（完了）" : ""}</option>`).join("");
   if (!chosen) $("inSite").value = "";
   $("siteCount").textContent = ss.length + "件" + (!ss.length ? "（条件に合う現場はありません）" : "");
-  $("siteResults").innerHTML = ss.length ? ss.map(s => {
+  const siteBtn = (s, sub) => {
     const m = detailMeta(s), g = DB.元請.find(x => x.id === s.元請id);
-    return `<button type="button" class="site-choice${s.id === UI.site ? " selected" : ""}" data-select-site="${esc(s.id)}"><b>${esc(s.略称 || s.名前)}</b>${s.略称 && s.略称 !== s.名前 ? `<span>${esc(s.名前)}</span>` : ""}<small>${esc([s.コード, m.period ? m.period + "期" : "", m.area, genName(g)].filter(Boolean).join(" ／ "))}</small></button>`;
-  }).join("") : '<p>条件に合う現場はありません。絞り込み条件を変えてください。</p>';
+    const meta = sub ?? [s.コード, m.period ? m.period + "期" : "", m.area, genName(g)].filter(Boolean).join(" ／ ");
+    return `<button type="button" class="site-choice${s.id === UI.site ? " selected" : ""}" data-select-site="${esc(s.id)}"><b>${esc(s.略称 || s.名前)}</b>${s.略称 && s.略称 !== s.名前 ? `<span>${esc(s.名前)}</span>` : ""}<small>${esc(meta)}</small></button>`;
+  };
+  const hon = DB.現場.find(isHonshaSite);
+  if ($("sitePinned")) $("sitePinned").innerHTML = hon ? siteBtn(hon, "常時表示（本社勤務）") : "";
+  $("siteResults").innerHTML = ss.length ? ss.map(s => siteBtn(s)).join("") : '<p>条件に合う現場はありません。絞り込み条件を変えてください。</p>';
   saveUI(); detailRenderBrowse();
 }
 /* ---------- 元請名・地域のボタン：右クリック（iPad は長押し）で 消す・候補を足す・名前を直す（2026-11-17 ユーザー） ----------
@@ -282,18 +286,22 @@ function detailInit() {
   // 元請業者は押しても選ばない（2026-11-18 ユーザー：現場名を選べば出る）。現場名だけが「現場名を選ぶ」の入口。（本社）✓ を押したときは窓を出さない
   for (const el of [$("hSite"), $("hSite").previousElementSibling]) {
     el.classList.add("site-trigger"); el.tabIndex = 0; el.setAttribute("role", "button"); el.title = "現場名を選ぶ";
-    el.onclick = e => { if (e.target.closest(".honChk")) return; detailOpenSites(); };
-    el.onkeydown = e => { if (e.target.closest(".honChk")) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detailOpenSites(); } };
+    // 閲覧のみのときは、この現場のひと月分の一覧（siteMonthOpen。2026-11-21 ユーザー）
+    const go = () => (RO && site() && typeof siteMonthOpen === "function" ? siteMonthOpen() : detailOpenSites());
+    el.onclick = e => { if (e.target.closest(".honChk")) return; go(); };
+    el.onkeydown = e => { if (e.target.closest(".honChk")) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
   }
   $("hGen").title = "現場名を選ぶと出ます";
   $("detailChooseSite").onclick = detailOpenSites;
   $("hDate").tabIndex = 0; $("hDate").setAttribute("role", "button");
   $("hDate").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCal(); } };
   $("bPrevD").onclick = () => detailStep(-1); $("bNextD").onclick = () => detailStep(1);
-  $("siteResults").onclick = e => {
+  const pickSiteFromDlg = e => {
     const b = e.target.closest("[data-select-site]"); if (!b) return;
     UI.detailView = "site"; closeDlg($("dSite")); const k = UI.day; detailSelectSite(b.dataset.selectSite);
     if (!day()) detailNewDay(b.dataset.selectSite, k);
   };
+  if ($("sitePinned")) $("sitePinned").onclick = pickSiteFromDlg;
+  $("siteResults").onclick = pickSiteFromDlg;
   // 開いたときに「現場名を選ぶ」を自動で出すのはやめた（2026-11-15 ユーザー：入口の工事日報から現場・日を決めて開く）。現場名の欄を押せば今までどおり選べる
 }

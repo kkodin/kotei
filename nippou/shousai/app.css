@@ -124,6 +124,16 @@ table.hd .tmp { display: flex; align-items: center; } table.hd .tmp input { text
 .xllist { position: absolute; z-index: 20; background: #fff; border: 1px solid #888; max-height: 240px; overflow: auto; box-shadow: 2px 2px 6px rgba(0,0,0,.25); font-family: var(--font); font-size: 13px; }
 .xllist div { padding: 3px 8px; cursor: pointer; white-space: nowrap; }
 .xllist div.on, .xllist div:hover { background: #cce8d6; }
+.xllist.wide { display: flex; flex-direction: column; max-height: 360px; overflow: hidden; border-radius: 8px; border-color: #9ab0c4; box-shadow: 0 6px 20px rgba(0,0,0,.22); }
+.xllist-head { padding: 8px; border-bottom: 1px solid #d8dee4; background: #f3f6f9; cursor: default; }
+.xllist-head:hover { background: #f3f6f9 !important; }
+.xllist-q { width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid #b8c4d0; border-radius: 5px; font-size: 13px; background: #fff; }
+.xllist-items { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; padding: 8px; background: #fff; }
+.xllist-items:hover { background: #fff !important; }
+.xllist-items [data-i] { padding: 7px 10px; background: #f8fafc; color: #1d2b38; border: 1px solid #c4d1dd; border-radius: 6px; text-align: center; font-weight: 500; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 0 rgba(0,0,0,.05); }
+.xllist-items [data-i]:hover { background: #eaf3fc; border-color: var(--head); color: var(--head); }
+.xllist-items [data-i].on { background: #dcebfa; border-color: var(--head); color: var(--head); font-weight: 700; }
+.xllist-items .xllist-empty { grid-column: 1 / -1; color: #666; cursor: default; padding: 8px; }
 
 /* 下の日の見出し（Excel のシート見出し） */
 .tabbar { display: flex; align-items: stretch; background: #f0f0f0; border-top: 1px solid #c6c6c6; flex: none; height: 30px; }
@@ -274,6 +284,9 @@ table.shk3 td.zl { color: #777; font-size: 11px; width: 22px; }
 table.shk3 tr.z夜 td { background: #f6f6fd; }
 table.shk3 tr.z夜 td.zl { color: #3a3a9a; }
 .cpbox { max-height: 55vh; overflow: auto; min-width: 520px; }
+.cpanylist { max-height: 55vh; overflow: auto; display: grid; gap: 6px; min-width: min(520px, 80vw); overscroll-behavior: contain; }
+.cpany { display: grid; gap: 2px; text-align: left; padding: 8px 10px; }
+.cpany small { color: #5d6b7a; font-weight: normal; }
 table.cpv { margin-bottom: 6px; }
 table.cpv th { background: #f4f6f8; font-weight: normal; }
 #calGrid button.delsel { outline: 3px solid #c62828; background: #fde8e8 !important; }
@@ -362,6 +375,8 @@ form.nofill { display: contents; }
 .site-trigger { cursor: pointer; }
 .site-trigger:hover, .site-trigger:focus-visible { background: #eef5fc; outline: 2px solid #367ab0; outline-offset: -2px; }
 #dSite { width: min(820px, calc(100vw - 24px)); }
+.site-pinned { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.site-pinned .site-choice { width: auto; min-width: 180px; min-height: 0; padding: 8px 14px; }
 .site-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
 .site-filters label { display: inline-flex; align-items: center; gap: 6px; }
 #siteQuery { width: min(300px, 65vw); }
@@ -480,6 +495,7 @@ dialog .btns.hoisted { display: none; }
 #hSite { position: relative; }
 #hSite .honChk { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: normal; color: #444; cursor: pointer; user-select: none; }
 #hSite .honChk input { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+#hSite .formal { font-size: 12px; font-weight: normal; color: #555; margin-left: 8px; }   /* 現場コード（略称のうしろに） */
 #hSite .honChk.on { color: #0b4f7c; font-weight: bold; }
 @media print { .ttlRow .formSel:not(.on), #hSite .honChk:not(.on) { display: none; } .ttlRow .formSel input, #hSite .honChk input { display: none; } .ttlRow .formSel { border: 0; background: none; } }
 .ttlRow .copyWork { position: absolute; left: 0; top: 2px; font-size: 12px; letter-spacing: 0; font-weight: normal; }
@@ -487,5 +503,24 @@ dialog .btns.hoisted { display: none; }
 .calgrid button .pp.what { color: #8a5a00; }   /* 人のいない記入済みの日：休工・燃料など（2026-11-17） */
 .secT .planToDone { margin-left: 10px; font-size: 11px; padding: 1px 8px; font-weight: normal; }   /* 作業予定→完了報告（2026-11-17） */
 @media print { .secT .planToDone { display: none; } }
+
+/* 閲覧のみで現場名を押したときの、現場のひと月分（2026-11-21） */
+.smnav { display: flex; gap: 8px; margin-bottom: 6px; } .smnav .sp { flex: 1; }
+.smwrap { max-height: 65vh; overflow: auto; overscroll-behavior: contain; min-width: min(760px, 86vw); }
+table.smlist { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.smlist th, table.smlist td { border: 1px solid #ccc; padding: 4px 6px; vertical-align: top; }
+table.smlist th { background: #f3f5f7; position: sticky; top: 0; white-space: nowrap; }
+table.smlist td:nth-child(4) { width: 32%; } table.smlist td:nth-child(5) { width: 42%; }
+table.smlist td.c { text-align: center; white-space: nowrap; width: 2.4em; }
+table.smlist td:nth-child(3) { white-space: nowrap; }
+table.smlist tbody tr { cursor: pointer; } table.smlist tbody tr:hover { background: #eef5fb; }
+table.smlist tr.sun td.c { color: #c0392b; } table.smlist tr.sat td.c { color: #2b6cb0; }
+table.smlist tr.on { outline: 2px solid #1e5a96; outline-offset: -2px; }
+table.smlist tr:not(.has) td { color: #999; }
+
+/* 作業日報の上「← 作業報告カレンダーに戻る」（2026-11-21） */
+.backcal { align-self: stretch; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 0 12px; text-align: left; }
+.backcal button { font-weight: bold; }
+@media print { .backcal { display: none; } }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
