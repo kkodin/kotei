@@ -17,7 +17,7 @@ const calSave = () => { try { localStorage.setItem("nippou_cal_v4", JSON.stringi
 // はじめに開く画面：いつもカレンダー（PC もスマホも。クロジカと同じ）。カードに切り替えても覚えない
 // （2026-11-02 ユーザー：開くと入力画面が出る。クロジカのカレンダーの画面からにしたい）
 function calHome() { return "cal"; }
-const MODES = [["week", "週"], ["day", "日"], ["month", "月"], ["person", "人別"], ["site", "現場別"]];
+const MODES = [["week", "週（人別）"], ["time", "週（時間）"], ["day", "日"], ["month", "月"], ["person", "人別集計"], ["site", "現場別集計"]];
 const PAL = ["#3f51b5", "#e53935", "#795548", "#827717", "#7986cb", "#00acc1", "#5e35b1", "#00695c", "#e57373", "#fb8c00", "#558b2f", "#1565c0", "#ad1457", "#6d4c41"];
 function colorOf(n) {
   const i = people().findIndex(x => nk(x) === nk(n));
@@ -25,13 +25,13 @@ function colorOf(n) {
 }
 const weekStart = k => dayAdd(k, -((dow(k) + 6) % 7));   // 月曜はじまり（クロジカの週）
 function calDays() {
-  if (CAL.mode === "week") { const a = weekStart(S.day); return Array.from({ length: 7 }, (_, i) => dayAdd(a, i)); }
+  if (CAL.mode === "week" || CAL.mode === "time") { const a = weekStart(S.day); return Array.from({ length: 7 }, (_, i) => dayAdd(a, i)); }
   if (CAL.mode === "day") return [S.day];
   if (CAL.mode === "month") { const a = dayAdd(monthOf(S.day) + "-01", -dow(monthOf(S.day) + "-01")), out = []; for (let k = a; out.length < 42; k = dayAdd(k, 1)) { if (out.length >= 35 && monthOf(k) !== monthOf(S.day) && dow(k) === 0) break; out.push(k); } return out; }
   return monthDays(monthOf(S.day));
 }
 function calStep(n) {
-  if (CAL.mode === "week") return dayAdd(S.day, 7 * n);
+  if (CAL.mode === "week" || CAL.mode === "time") return dayAdd(S.day, 7 * n);
   if (CAL.mode === "day") return dayAdd(S.day, n);
   const d = dateOf(monthOf(S.day) + "-01"); d.setMonth(d.getMonth() + n); return keyOf(d);
 }
@@ -74,7 +74,7 @@ function plansOn(k) {
 // from：その線を出している人の行（週・日）。自分が書いた線は動かせる（ドラッグで移す・Ctrl で写す・右端で続きの日を増やす／減らす）
 const evHTML = (x, color, from) => {
   const r = x.r, t = timed(r), mv = x.mine && CAL.mode !== "person" && CAL.mode !== "site";
-  return `<div class="ev${t ? " tm" : ""}${x.rep ? "" : " draft"}${mv ? " mv" : ""}" data-ev="${esc(x.who)}|${x.k}|${r.id}" data-from="${esc(from || membersOf(x)[0] || x.who)}"${mv ? ` draggable="true"` : ""} style="--c:${color}" title="${esc(evTip(x))}">` +
+  return `<div role="button" tabindex="0" class="ev${t ? " tm" : ""}${x.rep ? "" : " draft"}${mv ? " mv" : ""}" data-ev="${esc(x.who)}|${x.k}|${r.id}" data-from="${esc(from || membersOf(x)[0] || x.who)}"${mv ? ` draggable="true"` : ""} style="--c:${color}" title="${esc(evTip(x))}">` +
     (mv && from ? `<span class="rz" title="右へ引くと次の日も同じ予定（減らすときは左へ）"></span>` : "") +
     (t ? `<small>${esc(r.始め)} - ${esc(r.終わり)}</small><br>` : "") + (kubunOf(r) === "夜" ? "🌙" : "") + esc(titleOf(r)) + `</div>`;
 };
@@ -89,10 +89,16 @@ function oneSite(list) {
 async function renderCal() {
   $("cards").hidden = true; $("empty").hidden = true; $("all").hidden = false;
   const days = calDays(), d0 = dateOf(days[0]), d1 = dateOf(days[days.length - 1]);
-  const ttl = CAL.mode === "week" ? `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日〜${d1.getMonth() + 1}月${d1.getDate()}日`
+  const ttl = CAL.mode === "week" || CAL.mode === "time" ? `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日〜${d1.getMonth() + 1}月${d1.getDate()}日`
     : CAL.mode === "day" ? `${d0.getFullYear()}年${d0.getMonth() + 1}月${d0.getDate()}日(${WD[d0.getDay()]})` : `${dateOf(S.day).getFullYear()}年${+monthOf(S.day).slice(5)}月`;
-  $("dayHead").innerHTML = `<div class="calbar"><div class="tabs">${MODES.map(([v, t]) => `<button type="button" data-cm="${v}" class="${CAL.mode === v ? "on" : ""}">${t}</button>`).join("")}</div>
-    <b class="cttl">${ttl}</b><button type="button" id="cDiff" class="warnb" hidden title="工事日報と配置確定・常用日報・クロジカの違いを確かめて直す"></button><span class="sp"></span><label class="fsz">文字 <select id="cFs" aria-label="文字の大きさ">${fsOptions()}</select></label><button type="button" id="cHai" title="配置表（配置確定）から過去の作業内容を、作業員ひとりずつの日報に取り込む">配置表から取り込む</button><button type="button" id="cKuro" title="クロジカの CSV から過去の予定・報告を取り込む">クロジカから取り込む</button><button type="button" id="cWho">表示する人</button><button type="button" id="cCards" title="スマホと同じカードで書く">${esc(S.me.name)} の日報（カード）</button></div>`;
+  $("dayHead").innerHTML = `<div class="calbar"><div class="cal-navigation"><button id="cFarPrev" aria-label="前の月">«</button><button id="cPrev" aria-label="前の期間">‹</button><b class="cttl" aria-live="polite">${ttl}</b><button id="cNext" aria-label="次の期間">›</button><button id="cFarNext" aria-label="次の月">»</button></div>
+    <div class="tabs" aria-label="カレンダーの表示">${MODES.map(([v, t]) => `<button type="button" data-cm="${v}" aria-pressed="${CAL.mode === v}" class="${CAL.mode === v ? "on" : ""}">${t}</button>`).join("")}</div>
+    <button type="button" id="cDiff" class="warnb" hidden title="工事日報と配置確定・常用日報・クロジカの違いを確かめて直す"></button><details class="cal-tools"><summary>表示・取込</summary><div class="cal-toolbox"><button type="button" id="cWho">表示する人</button><label class="fsz">文字 <select id="cFs" aria-label="文字の大きさ">${fsOptions()}</select></label><button type="button" id="cHai">配置表から取り込む</button><button type="button" id="cKuro">クロジカから取り込む</button><button type="button" id="cCards" hidden></button></div></details></div>`;
+  $("cPrev").onclick = () => setDay(calStep(-1));
+  $("cNext").onclick = () => setDay(calStep(1));
+  const jumpMonth = n => { const d = dateOf(S.day), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); setDay(keyOf(d)); };
+  $("cFarPrev").onclick = () => jumpMonth(-1);
+  $("cFarNext").onclick = () => jumpMonth(1);
   $("dayHead").querySelectorAll("[data-cm]").forEach(b => b.onclick = () => { CAL.mode = b.dataset.cm; calSave(); render(); });
   $("cWho").onclick = chooseWho;
   $("cKuro").onclick = kuroOpen;
@@ -105,19 +111,21 @@ async function renderCal() {
   try { docs = await docsFor(days); } catch (e) { $("all").innerHTML = `<p class="ng">日報を読めませんでした：${esc(e.message)}</p>`; return; }
   if (S.view !== "cal" || calDays().join() !== days.join()) return;
   const evs = new Map(days.map(k => [k, evsOn(docs, k)]));
-  const narrow = window.innerWidth < 760;   // スマホ：週・日は縦の一覧（クロジカのスマホと同じく、押すと詳細）
-  const html = narrow && (CAL.mode === "week" || CAL.mode === "day") ? listHTML(days, evs) : CAL.mode === "week" ? weekHTML(days, evs) : CAL.mode === "day" ? dayHTML(days[0], evs.get(days[0])) : CAL.mode === "month" ? monthHTML(days, evs)
+  const html = CAL.mode === "week" ? weekHTML(days, evs) : CAL.mode === "time" || CAL.mode === "day" ? timeHTML(days, evs) : CAL.mode === "month" ? monthHTML(days, evs)
     : CAL.mode === "person" ? personHTML(days, evs) : siteHTML(days, evs);
   $("all").innerHTML = `<div class="cal ${CAL.mode}">${html}</div>`;
   bindCal(evs);
   fitCal();
+  // スマホでも表を保ち、最初は今日（別の期間なら選択日）の列を見せる。
+  const wrap = $("all").querySelector(".cwrap"), focus = wrap?.querySelector(`[data-day="${days.includes(todayKey()) ? todayKey() : S.day}"]`);
+  if (wrap && focus && CAL.mode !== "month") wrap.scrollLeft = Math.max(0, focus.offsetLeft - (CAL.mode === "week" ? 112 : 60));
   diffBadge();
 }
 // 下へ送っても日付の欄が見えるように（2026-11-03 ユーザー）：表の枠を画面の残りの高さにして、枠の中で送る（thead は sticky）
 function fitCal() {
   const w = $("all").querySelector(".cal .cwrap, .cal .gwrap"); if (!w) return;
   const bar = $("bar") && !$("bar").hidden ? $("bar").offsetHeight : 0;
-  w.style.maxHeight = Math.max(300, window.innerHeight - (w.getBoundingClientRect().top + window.scrollY) - bar - 8) + "px";
+  w.style.maxHeight = Math.max(240, window.innerHeight - w.getBoundingClientRect().top - bar - 8) + "px";
 }
 window.addEventListener("resize", () => { if (S.view === "cal") fitCal(); });
 // 表に出す人：社員・従業員（名簿の全員）と、この期間に日報に出てくる人（「表示する人」で外した人は出さない）
@@ -128,16 +136,15 @@ function calNames(evs) {
   [...evs.values()].flat().forEach(x => membersOf(x).forEach(add));
   return [...m.values()].filter(n => !CAL.hide[nk(n)] && !isGone(n));
 }
-const dayTh = k => `<th class="${dayCls(k)}${k === todayKey() ? " today" : ""}" data-day="${k}"><b>${+k.slice(8)}</b> <small>${WD[dow(k)]}</small>${holidayOf(k) ? `<br><small>${esc(holidayOf(k))}</small>` : ""}</th>`;
+const dayTh = k => `<th role="button" tabindex="0" aria-label="${esc(fmtDay(k))}の日表示" class="${dayCls(k)}${k === todayKey() ? " today" : ""}" data-day="${k}"><b>${+k.slice(8)}</b> <small>${WD[dow(k)]}</small>${holidayOf(k) ? `<br><small>${esc(holidayOf(k))}</small>` : ""}</th>`;
 const planCell = k => plansOn(k).map(p => `<div class="pv" draggable="true" data-plan="${k}|${esc(p.name)}|${esc(p.code)}" title="${esc(p.name + "\n" + p.lines.join("\n"))}">${esc(p.name)}</div>`).join("");
 function weekHTML(days, evs) {
   const names = calNames(evs);
   return `<div class="cwrap"><table class="cg"><thead><tr><th class="nm"></th>${days.map(dayTh).join("")}</tr></thead><tbody>` +
     (SHOW_PLAN && S.K.sites.length ? `<tr class="plan"><th class="nm">全体工程<br><small>（予定）</small></th>${days.map(k => `<td class="${dayCls(k)}">${planCell(k)}</td>`).join("")}</tr>` : "") +
     names.map(n => `<tr><th class="nm" data-who="${esc(n)}" title="押すとこの人の日報の一覧"><span class="dot" style="background:${colorOf(n)}"></span>${esc(n)}</th>` +
-      days.map(k => `<td class="${dayCls(k)}" data-new="${k}|${esc(n)}">${oneSite(evs.get(k).filter(x => membersOf(x).some(v => nk(v) === nk(n)))).map(x => evHTML(x, colorOf(n), n)).join("")}</td>`).join("") + `</tr>`).join("") +
-    `</tbody></table></div><p class="hint">空いたます目を押すと、その人・その日の日報を書けます。上の「全体工程」は押すとその現場で書き始め、人のます目へ引くとその人の予定に入ります（全体工程の欄は残る）。
-    自分が書いた線は、引くと移し、Ctrl を押しながら引くと写します。線の右端を右へ引くと次の日も同じ予定（左へ引くと減らす）。入れたあと1日ずつ押して直せます。</p>`;
+      days.map(k => `<td class="${dayCls(k)}${k === todayKey() ? " today" : ""}" data-new="${k}|${esc(n)}">${oneSite(evs.get(k).filter(x => membersOf(x).some(v => nk(v) === nk(n)))).map(x => evHTML(x, colorOf(n), n)).join("")}</td>`).join("") + `</tr>`).join("") +
+    `</tbody></table></div><p class="hint">現場名を押すと日報を開きます。左右に送るとほかの日、上下に送るとほかの人が見られます。</p>`;
 }
 // スマホの週・日：日ごとに縦に並べる（時刻順。色は記入者、参加者を下に）。押すと詳細、＋でその日に書く、全体工程の現場を押すとその現場で書く
 function listHTML(days, evs) {
@@ -157,13 +164,39 @@ function dayHTML(k, list) {
     (SHOW_PLAN && S.K.sites.length ? `<td class="plan">${plansOn(k).map(p => `<div class="pv" draggable="true" data-plan="${k}|${esc(p.name)}|${esc(p.code)}"><b>${esc(p.name)}</b>${p.lines.map(l => `<br><small>${esc(l)}</small>`).join("")}</div>`).join("") || `<small class="none">なし</small>`}</td>` : "") +
     names.map(n => `<td data-new="${k}|${esc(n)}">${oneSite(list.filter(x => membersOf(x).some(v => nk(v) === nk(n)))).sort((a, b) => (tmin(a.r.始め) ?? 0) - (tmin(b.r.始め) ?? 0)).map(x => evHTML({ ...x, r: { ...x.r, 終日: false } }, colorOf(n), n).replace("<div class=\"ev", "<div class=\"ev big")).join("")}</td>`).join("") + `</tr></tbody></table></div>`;
 }
+// 参考画像の時間軸。長い勤務・日をまたぐ勤務は上段へ、短い用事は時刻の位置へ表示する。
+const onTimeAxis = r => timed(r) && tmin(r.終わり) > tmin(r.始め);
+function timeLayout(list) {
+  const items = list.map(x => ({ x, start: tmin(x.r.始め), end: tmin(x.r.終わり) })).sort((a, b) => a.start - b.start || a.end - b.end);
+  let group = [], end = -1;
+  const finish = () => {
+    const lanes = [];
+    for (const item of group) {
+      let lane = lanes.findIndex(until => until <= item.start);
+      if (lane < 0) lane = lanes.length;
+      lanes[lane] = item.end; item.lane = lane;
+    }
+    group.forEach(item => item.lanes = lanes.length);
+  };
+  for (const item of items) {
+    if (item.start >= end) { finish(); group = []; end = -1; }
+    group.push(item); end = Math.max(end, item.end);
+  }
+  finish(); return items;
+}
+function timeHTML(days, evs) {
+  const visible = k => evs.get(k).filter(x => membersOf(x).some(n => !CAL.hide[nk(n)] && !isGone(n)));
+  const color = x => colorOf(x.r.本人 === false ? membersOf(x)[0] || x.who : x.who);
+  const h = 48, event = x => evHTML(x, color(x)).replace(' draggable="true"', '').replace(' mv"', '"');
+  return `<div class="cwrap time-wrap"><table class="time-grid${days.length === 1 ? " single" : ""}"><thead><tr><th class="time-label">時刻</th>${days.map(dayTh).join("")}</tr></thead><tbody><tr class="all-day"><th class="time-label">勤務・終日</th>${days.map(k => `<td class="${dayCls(k)}${k === todayKey() ? " today" : ""}" data-new="${k}|">${visible(k).filter(x => !onTimeAxis(x.r)).map(event).join("")}</td>`).join("")}</tr><tr><th class="time-label hours">${Array.from({ length: 24 }, (_, i) => `<span style="top:${i * h}px">${String(i).padStart(2, "0")}:00</span>`).join("")}</th>${days.map(k => `<td class="time-column ${dayCls(k)}${k === todayKey() ? " today" : ""}" data-new="${k}|"><div class="time-canvas">${timeLayout(visible(k).filter(x => onTimeAxis(x.r))).map(o => `<div class="time-event" style="top:${o.start / 60 * h}px;height:${Math.max(24, (o.end - o.start) / 60 * h)}px;left:${o.lane / o.lanes * 100}%;width:${100 / o.lanes}%">${event(o.x)}</div>`).join("")}</div></td>`).join("")}</tr></tbody></table></div><p class="hint">勤務・終日は上段、短い用事は時間軸に表示します。現場名を押すと日報を開きます。</p>`;
+}
 function monthHTML(days, evs) {
   const m = monthOf(S.day);
   return `<div class="cwrap"><table class="mg"><thead><tr>${[..."日月火水木金土"].map((w, i) => `<th class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</th>`).join("")}</tr></thead><tbody>` +
     Array.from({ length: days.length / 7 }, (_, w) => `<tr>${days.slice(w * 7, w * 7 + 7).map(k => {
       const list = evs.get(k).filter(x => membersOf(x).some(n => !CAL.hide[nk(n)]));
       return `<td class="${dayCls(k)}${monthOf(k) !== m ? " out" : ""}${k === todayKey() ? " today" : ""}" data-new="${k}|"><a class="dn" data-day="${k}">${+k.slice(8)}</a>${holidayOf(k) ? `<small class="hol">${esc(holidayOf(k))}</small>` : ""}` +
-        list.map(x => evHTML(x, colorOf(x.r.本人 === false ? membersOf(x)[0] || x.who : x.who)).replace(/>([^<]*)<\/div>$/, `>${esc(x.r.本人 === false ? (membersOf(x)[0] || x.who) : x.who)}：$1</div>`)).join("") + `</td>`;
+        list.map(x => evHTML(x, colorOf(x.r.本人 === false ? membersOf(x)[0] || x.who : x.who))).join("") + `</td>`;
     }).join("")}</tr>`).join("") + `</tbody></table></div>`;
 }
 // 人別：人×日のます目に行先（短く）。日数・時間
@@ -198,9 +231,10 @@ function siteHTML(days, evs) {
 }
 function bindCal(evs) {
   const box = $("all");
+  box.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches('[data-ev], [data-day]')) { e.preventDefault(); e.target.click(); } };
   box.onclick = e => {
     const ev = e.target.closest("[data-ev]");
-    if (ev) { const [who, k, id] = ev.dataset.ev.split("|"), x = evs.get(k).find(y => nk(y.who) === nk(who) && y.r.id === id); if (x) openReport(x); return; }
+    if (ev) { const [who, k, id] = ev.dataset.ev.split("|"), x = evs.get(k).find(y => nk(y.who) === nk(who) && y.r.id === id); if (x) openReport(x, ev.dataset.from); return; }
     const wh = e.target.closest("[data-who]");   // 人の名前 → その人の日報の一覧（同じ窓）
     if (wh) { S.who = wh.dataset.who; S.view = "list"; return render(); }
     const pv = e.target.closest("[data-plan]");
@@ -359,7 +393,8 @@ function showEv(x) {
     return p || q ? `<div class="pr2"><div><small>予定</small>${p || "―"}</div><div><small>報告</small>${q || "―"}</div></div>` : "―";
   };
   const chipsT = a => a.map(n => `<span class="chip ro">${esc(n)}</span>`).join("");
-  const mem = [...(r.本人 !== false ? [x.who] : []), ...listIn(r, "r", "人")], site = !!r.行先 && !isOffice(r.行先);
+  // 日報の書式でまだ書いていない行（noForm）：他の人の行からは詳細日報を開かない（開くと自分が記入者の空の日報になる）。自分の行は「日報の書式で書く」
+  const mem = [...(r.本人 !== false ? [x.who] : []), ...listIn(r, "r", "人")], site = (!!r.書式 || (!!r.行先 && !isOffice(r.行先))) && !(x.noForm && !x.mine);
   dlg(`<div class="dh"><h2>スケジュール詳細</h2><button type="button" data-close aria-label="閉じる">×</button></div><table class="ft">
     <tr><th>日時</th><td>${fmtDay(x.k)}　${kubunOf(r)}勤　${r.終日 || !(r.始め || r.終わり) ? "終日" : esc(`${r.始め || ""} - ${r.終わり || ""}`)}</td></tr>
     <tr><th>現場</th><td><b>${esc(titleOf(r))}</b><div class="pinfo">${siteInfo(r.行先, r.コード)}</div></td></tr>
@@ -370,10 +405,10 @@ function showEv(x) {
     <tr><th>外注</th><td>${two("外注", a => esc(gaiTxt(a)))}</td></tr>
     <tr><th>設備</th><td>${two("機械", chipsT)}${(r.未使用機械 || []).length ? `<div class="pinfo">使わなかった：${esc(r.未使用機械.join("、"))}</div>` : ""}</td></tr>
     <tr><th>記入者</th><td>${esc(x.who)}${r.更新 ? `（${esc(r.更新)}）` : ""}${x.rep ? "" : "　<span class=\"badge draft\">書きかけ</span>"}</td></tr>
-  </table><div class="btns"><button data-close>閉じる</button>${site ? `<button id="sDetail" class="pri" title="詳細日報（日報の書式）で、この現場・この日を開いて直す">編集する（日報の書式）</button>` : ""}${x.mine ? `<button id="sEdit"${site ? ` title="時間・行先・参加者だけをこの窓で直す"` : ""}>${site ? "かんたん編集" : "編集する"}</button><button id="sDel">削除する</button>` : ""}<button id="sCopy">コピーして登録する</button></div>`, "wide");
+  </table><div class="btns"><button data-close>閉じる</button>${site ? `<button id="sDetail" class="pri" title="詳細日報（日報の書式）で、この現場・この日を開いて直す">${x.noForm ? "日報の書式で書く" : "編集する（日報の書式）"}</button>` : ""}${x.mine ? `<button id="sEdit"${site ? ` title="時間・行先・参加者だけをこの窓で直す"` : ""}>${site ? "かんたん編集" : "編集する"}</button><button id="sDel">削除する</button>` : ""}<button id="sCopy">コピーして登録する</button></div>`, "wide");
   if ($("sForm")) $("sForm").onchange = () => setForm(r.行先, r.コード, $("sForm").value);
   // 編集は詳細日報（前に常用日報として作った日報の書式）で開く。だれの行でも（2026-11-15 ユーザー）。本社・休みは日報の書式が無いので、自分の行だけこの窓で直す
-  if ($("sDetail")) $("sDetail").onclick = () => { closeDlg(); location.href = detailUrl(r.行先, r.コード, x.k); };
+  if ($("sDetail")) $("sDetail").onclick = () => { closeDlg(); location.href = reportUrl(r, x.k); };
   if ($("sEdit")) $("sEdit").onclick = () => editEv(x.k, r);
   if ($("sDel")) $("sDel").onclick = async () => {
     if (!confirm(`「${titleOf(r)}」（${fmtDay(x.k)}）を削除しますか？`)) return;
@@ -387,6 +422,7 @@ function showEv(x) {
    o.person：その人のます目から（自分でなければ代理）。o.place/code：全体工程の予定から。o.copy：コピーして登録 */
 function editEv(k, r0, o = {}) {
   const isNew = !r0;
+  if (isNew && !o.copy && phoneView()) { location.href = detailUrl(o.place || "", o.code || "", k); return; }   // 2026-11-19 ユーザー：スマホの新規は日報スマホで
   const E = r0 ? JSON.parse(JSON.stringify(r0)) : o.copy || { id: uid(), 行先: "", コード: "", 始め: "", 終わり: "", 終日: false, 作業: "", 作業行: [{ 予定: "", 報告: "" }], 予定: { 人: [], 外注: [], 機械: [] }, 人: [], 外注: [], 機械: [] };
   let day = k;
   if (isNew && !o.copy && o.person && nk(o.person) !== nk(S.me.name)) { E.本人 = false; E.人 = [o.person]; }
@@ -520,18 +556,32 @@ async function syncKikai(k, r) {
 /* ---------- Vr005 段階1：その日の日報を開く・1週間に戻る・今日の日報（2026-11-15 ユーザー） ----------
    ます目（現場名）・日報の一覧の行を押すと、その日の日報（編集できる）。今は現場の行は詳細日報の書式（段階2で Vr005 の用紙に置きかえる）、
    本社・休みの行は詳細の窓。すべて同じウィンドウ。 */
-const reportSite = r => !!r.行先 && !isOffice(r.行先) && r.行先 !== "機材センター";   // 日報の書式で書く行（本社・休み・機材センターは除く）
-function openReport(x) {
-  if (reportSite(x.r)) { location.href = detailUrl(x.r.行先, x.r.コード, x.k); return; }
-  showEv(x);
+const reportSite = r => !!r.書式 || !!(r.関連現場 && r.関連現場.名前) || (!!r.行先 && !isOffice(r.行先) && r.行先 !== "機材センター");   // 2026-11-21：本社＋現場名（関連現場）の行も、その現場の日報（（本社）✓）で開く
+// 日報の書式で書く行（本社・休み・機材センターは除く。詳細日報で書いた本社の日報＝書式のある行は日報で開く 2026-11-18）
+// 詳細日報で書いた「本社＋現場名」の行は、その現場の日報を開く
+const reportUrl = (r, k) => r.関連現場 && r.関連現場.名前 ? detailUrl(r.関連現場.名前, r.関連現場.コード, k) : detailUrl(r.行先, r.コード, k);
+// 2026-11-21 ユーザー：日報が入っている所を押すと、自分が記入者の空の日報が開いてしまう。
+// 配置表・クロジカから取り込んだ行など、日報の書式で書いていない行は、詳細日報にまだ日報が無い（開くと自分が記入者の新しい日報になる）。
+// その現場・その日の日報（書式のある行・前の詳細日報）がだれかにあるときだけ詳細日報を開き、無ければスケジュール詳細で中身を見せる
+// 2026-11-21 ユーザー（続き）：スケジュール詳細でなく、日報の書式で押した所の中身を開きたい。
+// → 書式の無い行は、詳細日報へ その行の人（記入者）と行の id を渡す（&w=&rid=）。詳細日報は、その日の日報がまだ無ければ
+//   記入者をその人にして、その行の中身（人・同じ現場の人・作業内容・機械）を用紙に入れる（14_常用日報 link.js linkPull）
+// from：カレンダーで押した人の行（その人の日報を見ている＝詳細日報の日付タブはその人の日報へ。&p=）
+// 配置表から取り込んだ行（取込 haichi:）は、だれが書いたか分からないので記入者を渡さない（&imp=1）。詳細日報が配置表のその現場の担当者を記入者にする（2026-11-21 ユーザー）
+async function openReport(x, from) {
+  if (!reportSite(x.r)) return showEv(x);
+  const p = `&p=${encodeURIComponent(from || x.who || "")}`;
+  if (x.r.書式 || x.r.詳細) { location.href = reportUrl(x.r, x.k) + p; return; }
+  const imp = /^haichi:/.test(String(x.r.取込 || ""));
+  location.href = reportUrl(x.r, x.k) + `&w=${imp ? "" : encodeURIComponent(x.who || "")}&rid=${encodeURIComponent(x.r.id || "")}` + (imp ? "&imp=1" : "") + (x.r.行先 === "本社" ? "&hon=1" : "") + p;   // 本社（現場名）の行：詳細日報で（本社）✓
 }
 async function openDay(k, who) {
   const xs = evsOn(await docsFor([k]), k).filter(x => membersOf(x).some(v => nk(v) === nk(who)));
   const site = xs.filter(x => reportSite(x.r));
-  if (site.length === 1) return openReport(site[0]);
+  if (site.length === 1) return openReport(site[0], who);
   if (site.length > 1) {   // 1日に2つ以上の現場：どれを開くか
     dlg(`<div class="dh"><h2>${esc(who)}　${fmtDay(k)} の日報</h2><button type="button" data-close aria-label="閉じる">×</button></div><div class="apps">${site.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(titleOf(x.r))}</b><small>${esc((x.r.始め || "") + (x.r.終わり ? "〜" + x.r.終わり : ""))}　記入：${esc(x.who)}</small></button>`).join("")}</div>`);
-    $("dlgBody").querySelector(".apps").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { closeDlg(); openReport(site[+b.dataset.i]); } };
+    $("dlgBody").querySelector(".apps").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { closeDlg(); openReport(site[+b.dataset.i], who); } };
     return;
   }
   if (nk(who) === nk(S.me.name)) {   // 自分の日で現場の日報がまだ無い：PC・タブレットは用紙（現場名を上の欄に入れる）、スマホはカード
@@ -543,9 +593,11 @@ async function openDay(k, who) {
 // 空いたます目・「＋ 予定・報告を登録」：日報を新しく書く（2026-11-16 ユーザー：自分の空いた所を押すと詳細日報）。
 // 自分（または人を決めないます目）なら、PC・タブレットは詳細日報の用紙（現場名を上の欄に入れる）、スマホは前のスケジュール登録の窓。
 // 他の人の日報は書けない（見るだけ）ので知らせる
-function newReport(k, n) {
+async function newReport(k, n) {
+  // 2026-11-21 ユーザー：あるところを押しているのに「まだありません」。帯の下の空いた所（同じます目）を押したとき → その人のその日の日報を開く
+  if (n && nk(n) !== nk(S.me.name) && evsOn(await docsFor([k]), k).some(x => membersOf(x).some(v => nk(v) === nk(n)))) return openDay(k, n);
   if (n && nk(n) !== nk(S.me.name)) { toast(`${n} さんの ${fmtDay(k)} の日報はまだありません。他の人の日報は、その人が書きます（同じ現場に行った人は、その人の日報を直せます）`, 6000); return; }
-  if (window.innerWidth >= 760) { location.href = detailUrl("", "", k); return; }
+  if (window.innerWidth >= 760 || phoneView()) { location.href = detailUrl("", "", k); return; }   // スマホは日報スマホ（2026-11-19）
   editEv(k, null, n ? { person: n } : undefined);
 }
 function goWeek() { closeDlg(); S.view = "cal"; CAL.mode = "week"; calSave(); render(); }

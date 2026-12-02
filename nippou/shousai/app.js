@@ -55,7 +55,7 @@ function fixSite(s) {
   s.累計 ||= "期間"; s.作業員 ||= []; s.機材 ||= []; s.日 ||= {}; s.消した日 ||= {}; s.設定更新 ||= "";
   s.別 ||= [];   // 揺らぎで「別のもの」とした組 [[ゆるい形a, ゆるい形b]]（2026-10-31：秋元悠斗・秋元和斗は兄弟）
   if (s.単価 && s.単価.length && !s.単価.every(isNewPrice)) s.単価 = migratePrices(s.単価);   // 前の形の単価を分類の形に
-  s.勤務 ||= "昼"; s.夜始業 ||= "21:00"; s.夜終業 ||= "6:00";   // 2026-10-31：昼・夜・昼夜の現場
+  s.勤務 ||= "昼"; s.夜始業 ||= "21:00"; s.夜終業 ||= "5:00";   // 2026-10-31：昼・夜・昼夜の現場
   return s;
 }
 function fixDB(d) {
@@ -184,7 +184,7 @@ function normalize(kind, v) {
 // 行の昼夜（空なら現場の勤務。夜の現場は夜、ほかは昼）
 const shiftOf = (r, s = site()) => (r && r[14]) || (s && s.勤務 === "夜" ? "夜" : "昼");
 const teiji = (s, sh) => sh === "夜" ? [s.夜始業, s.夜終業] : [s.始業, s.終業];
-// 早出・残業（分）。夜勤（21:00〜6:00 など日をまたぐ）も、終業が始業より前なら次の日として数える
+// 早出・残業（分）。夜勤（21:00〜5:00 など日をまたぐ）も、終業が始業より前なら次の日として数える
 function otParts(st, en, s = site(), sh = "昼") {
   const [ts, te] = teiji(s, sh);
   const a = toMin(st), b0 = toMin(en), A = toMin(ts), B0 = toMin(te);
@@ -271,33 +271,71 @@ const PG = { up: 5, dn: 16, gai: 4, car: 3 };
 function pageCount(d) { if (!d) return 1; return Math.max(1, d.頁 || 1, ...Object.entries(ARR).map(([k, a]) => Math.ceil(((d[a] || []).length) / PG[k]))); }
 const pgOff = key => (UI.pg || 0) * PG[key];
 function pageOf(d, p) { const o = { ...d }; for (const [k, a] of Object.entries(ARR)) o[a] = (d[a] || []).slice(p * PG[k], (p + 1) * PG[k]); return o; }
-function pageEmpty(d, p) { const o = pageOf(d, p); return !Object.values(ARR).some(a => o[a].some(r => r && r.some(v => v !== "" && v != null))); }
+const rowHasValue = row => row?.some(v => v !== "" && v != null);
+// 保存・集計では従来の「下」「外注」を使い、画面では同じ作業員欄に並べる。
+const laborColumn = c => [0, 1, 2, 3, 4, 12, 14].includes(c);
+const externalStart = d => (d?.下 || []).reduce((n, row, i) => row?.some((v, c) => laborColumn(c) && v !== "" && v != null) ? i + 1 : n, 0);
+function detailGridLocation(d, r, c) {
+  if (laborColumn(c)) {
+    const index = r - externalStart(d);
+    // 既存外注の下の空行も同じ保存先へ追加する。「下」に書くと外注の開始位置まで動いてしまう。
+    if (index >= 0 && d?.外注?.length) return { key: "gai", r: index };
+  }
+  return { key: "dn", r };
+}
+function detailGridPageCount(d) {
+  if (!d) return 1;
+  const rows = Math.max(d.下?.length || 0, externalStart(d) + (d.外注?.length || 0));
+  const lower = rows <= PG.dn + PG.gai ? 1 : Math.ceil(rows / PG.dn);
+  return Math.max(1, d.頁 || 1, lower, Math.ceil((d.上?.length || 0) / PG.up), Math.ceil((d.車?.length || 0) / PG.car));
+}
+function externalRange(d, start, count) {
+  const first = externalStart(d);
+  const lo = Math.max(0, start - first);
+  const hi = Math.min(d.外注?.length || 0, start + count - first);
+  return [lo, Math.max(0, hi - lo)];
+}
+function pageEmpty(d, p) {
+  const part = pageOf(d, p);
+  const [start, count] = externalRange(d, p * PG.dn, PG.dn);
+  return ![...part.上, ...part.下, ...part.車, ...(d.外注 || []).slice(start, start + count)].some(rowHasValue);
+}
+function detailGridApply(changes) {
+  const d = day(), groups = { dn: [], gai: [] };
+  changes.forEach(x => {
+    const loc = detailGridLocation(d, x.r, x.c);
+    groups[loc.key].push({ ...x, r: loc.r });
+  });
+  if (groups.dn.length) applyCells("dn", groups.dn);
+  if (groups.gai.length) applyCells("gai", groups.gai);
+}
 function removePage(d, p) {
-  const n = pageCount(d);
-  for (const [k, a] of Object.entries(ARR)) { const arr = d[a] || []; if (arr.length > p * PG[k]) arr.splice(p * PG[k], PG[k]); }
+  const n = detailGridPageCount(d), range = externalRange(d, p * PG.dn, PG.dn);
+  d.外注?.splice(...range);
+  for (const k of ["up", "dn", "car"]) d[ARR[k]]?.splice(p * PG[k], PG[k]);
   d.頁 = Math.max(1, n - 1); d.更新 = now();
 }
 // 何も書いていない足したページを消すか聞く（only：そのページだけ）
 function askEmptyPages(only) {
   const s = site(), d = day(); if (!s || !d || !canEdit()) return;
-  const ps = [...Array(pageCount(d)).keys()].filter(p => p > 0 && (only == null || p === only) && pageEmpty(d, p));
+  const ps = [...Array(detailGridPageCount(d)).keys()].filter(p => p > 0 && (only == null || p === only) && pageEmpty(d, p));
   if (!ps.length) return;
   if (!confirm(`${jpDate(UI.day)} の ${ps.map(p => p + 1).join("・")}ページ目には何も書いていません。このページを消しますか？`)) return;
   pushUndo(); ps.reverse().forEach(p => removePage(d, p)); tidy(d);
-  UI.pg = Math.min(UI.pg || 0, pageCount(d) - 1);
+  UI.pg = Math.min(UI.pg || 0, detailGridPageCount(d) - 1);
   if (!hasData(d) && pageCount(d) === 1) dropDay(s, UI.day);
   save(); toast("何も書いていないページを消しました");
 }
 function goPage(p) {
-  for (const k of ["up", "dn", "gai", "car"]) if (grids[k] && grids[k].editing()) grids[k].commit();
+  for (const k of ["up", "dn", "car"]) if (grids[k] && grids[k].editing()) grids[k].commit();
   const s = site(), d = day(), was = UI.pg || 0;
-  p = Math.max(0, Math.min(pageCount(d) - 1, p));
+  p = Math.max(0, Math.min(detailGridPageCount(d) - 1, p));
   if (p === was) return;
   // 何も書いていない足したページから移るとき
   if (s && d && was > 0 && pageEmpty(d, was) && canEdit() && confirm(`${was + 1}ページ目には何も書いていません。このページを消しますか？`)) {
     pushUndo(); removePage(d, was); tidy(d); save(); if (p > was) p--;
   }
-  UI.pg = Math.max(0, Math.min(pageCount(day()) - 1, p)); refreshSheet();
+  UI.pg = Math.max(0, Math.min(detailGridPageCount(day()) - 1, p)); refreshSheet();
 }
 UPC.forEach((c, i) => c.letter = String.fromCharCode(65 + i));
 // 画面の順のうち、di の無い列はデータの 0〜11 を順に当てる（会社＝12・所有者＝13 は後ろに足した列）
@@ -701,8 +739,11 @@ function applyCells(key, ch, noCheck) {
   pushUndo();
   const d = ensureDay(), arr = (d[ARR[key]] ||= []), NC = key === "up" ? 5 : key === "gai" ? 15 : key === "car" ? 12 : SECS[key].length;
   const touched = new Set();
+  // 統合表では外注も画面の行数まで入力できる（旧外注欄の4行で止めない）。
+  const gridPages = detailGridPageCount(d);
+  const externalLimit = (gridPages === 1 ? PG.dn + PG.gai : PG.dn * gridPages) - externalStart(d);
   for (const { r, c, v } of ch) {
-    if (r >= PG[key] * pageCount(d)) continue;
+    if (r >= (key === "gai" ? externalLimit : key === "dn" ? PG.dn * Math.max(pageCount(d), detailGridPageCount(d)) + PG.gai : PG[key] * pageCount(d))) continue;
     while (arr.length <= r) arr.push(Array(NC).fill(""));
     const row = arr[r]; while (row.length < NC) row.push("");
     row[c] = isP && c === 14 ? normalize("shift", v) : key === "car" && c <= 1 ? carNorm(c, v) : key === "car" && c === 8 ? plateNorm(v) : v; touched.add(r);
@@ -779,8 +820,9 @@ function plateNorm(v) {
 // 表のいま選んでいる行（候補を会社で絞るため）
 function curRow(key) {
   const g = grids[key], d = day(); if (!g || !d) return null;
-  const k = key === "gai" ? "外注" : ARR[key];
-  return (d[k] || [])[g.selection().r + pgOff(key)] || null;
+  const r = g.selection().r + pgOff(key), c = di(key, g.selection().c);
+  const loc = key === "dn" ? detailGridLocation(d, r, c) : { key, r };
+  return (d[ARR[loc.key]] || [])[loc.r] || null;
 }
 // 名前を入れたら会社（名前一覧）・前に乗った車両名と車番。車両名を入れたら前の車番
 function carFill(s, row, c0) {
@@ -843,8 +885,16 @@ function rowOp(key, op, r, n) {
   r += pgOff(key);   // 表の行 → データの行（いまのページの分ずらす）
   pushUndo();
   const d = ensureDay(), arr = (d[ARR[key]] ||= []), NC = key === "up" ? 5 : key === "gai" ? 15 : key === "car" ? 12 : SECS[key].length;
-  if (op === "insert") { while (arr.length < r) arr.push(Array(NC).fill("")); arr.splice(r, 0, ...Array.from({ length: n }, () => Array(NC).fill(""))); if (key === "up") arr.length = Math.min(arr.length, UP_ROWS); }
-  else arr.splice(r, n);
+  const range = key === "dn" ? externalRange(d, r, n) : null;
+  if (op === "insert") {
+    const external = key === "dn" ? detailGridLocation(d, r, 0) : null;
+    if (external?.key === "gai") d.外注.splice(external.r, 0, ...Array.from({ length: n }, () => []));
+    while (arr.length < r) arr.push(Array(NC).fill(""));
+    arr.splice(r, 0, ...Array.from({ length: n }, () => Array(NC).fill("")));
+  } else {
+    if (range) d.外注?.splice(...range);
+    arr.splice(r, n);
+  }
   tidy(d); if (!hasData(d)) dropDay(s, UI.day);
   save(); refreshSheet();
 }
@@ -939,26 +989,26 @@ function buildSheet() {
       <div id="g_dn"></div>
     </div>
     <div class="low" id="kikaiPlan"></div>
-    <div class="low sec" data-key="gai">
-      <div class="secT"><b>外注</b><span class="note">外注として来た人（会社に業者名）。作業員の欄と同じ日に重ねられません（昼夜がちがえば可）</span><span class="cnt" id="cntGai"></span></div>
-      <div id="g_gai"></div>
-    </div>
     <div class="low sec" data-key="car">
       <div class="secT"><b>燃料カード・ETCカードの所有者別</b><span class="note">1行に1台。燃料は入れたリットル、ETC は使用区間と金額</span><span class="cnt" id="cntCar"></span></div>
       <div id="g_car"></div>
     </div>`;
-  for (const key of ["up", "dn", "gai", "car"]) {
+  for (const key of ["up", "dn", "car"]) {
     const cols = SECS[key];
     grids[key] = createGrid({
       host: $("g_" + key), scroller: $("sheetWrap"), cols, headRows: key === "car" ? 2 : 1, tabBlocks: key === "dn" /* 作業員・使用機材・材料名のまとまりごとに Tab で折り返す */, rowBase: 1, rowHeadW: 0, noLetters: true,   // 左端の番号の列は出さない（2026-10-31 ユーザー）
      
       formula: null, isCur: () => cur === key, onFocus: () => setCur(key),
-      rows: () => PG[key],   // 1ページの行数。足りなければページを足す
+      rows: () => key === "dn" && detailGridPageCount(day()) === 1 ? PG.dn + PG.gai : PG[key],   // 1ページの行数。足りなければページを足す
       head: () => key === "car" ? carHead(cols) : `<tr class="xlhr sh"><th class="xlrh"></th>${cols.map((c, i) => `<th data-col="${i}" class="${(c.cls || "").includes("sepL") ? "sepL" : ""}">${esc(c.t)}</th>`).join("")}</tr>`,
-      get: (r, c) => getCell(key, r + pgOff(key), di(key, c)),
+      get: (r, c) => {
+        const col = di(key, c), index = r + pgOff(key);
+        const loc = key === "dn" ? detailGridLocation(day(), index, col) : { key, r: index };
+        return getCell(loc.key, loc.r, col);
+      },
       deco: (r, c) => {
         if (key !== "dn" && key !== "gai") return null;
-        const d = day(), row = d && (d[ARR[key]] || [])[r + pgOff(key)];
+        const d = day(), loc = detailGridLocation(d, r + pgOff(key), di(key, c)), row = d && (d[ARR[loc.key]] || [])[loc.r];
         if (!row) return null;
         c = di(key, c);
         if (c === 12 && row[0] && !row[12]) return { cls: "nocomp", title: "会社が決まっていません（現場・名簿の「名前一覧・会社の振り分け」で決められます）" };
@@ -968,14 +1018,24 @@ function buildSheet() {
       },
       normalize: (c, v) => normalize(cols[c].k, v),
       // 作業内容（上の欄）は自由記入だけ：選択肢・補い・▾ は出さない（2026-10-31 ユーザー）
-      complete: (c, v) => { if (key === "up") return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
-      list: c => key === "up" ? [] : colWords(key, di(key, c), curRow(key)),
-      hasList: c => key === "up" ? false : key === "car" ? [2, 5, 6, 7, 8, 10].includes(di(key, c)) : [0, 3, 5, 6, 9, 12, 13, 14].includes(di(key, c)),
-      apply: ch => applyCells(key, ch.map(x => ({ ...x, r: x.r + pgOff(key), c: di(key, x.c) }))),
+      complete: (c, v) => { if (key === "up") return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
+      list: c => key === "up" ? [] : colWords(key, di(key, c), curRow(key)).filter(v => !candidateHidden(key, di(key, c), v)),
+      hideCandidate: (c, v) => hideGridCandidate(key, di(key, c), v),
+      pick: (c, value, done) => {
+        if (!canEdit()) return true;
+        if (cols[c].k === "time") { openReportTime(value, done); return true; }
+        return false;
+      },
+      hasList: c => key === "up" ? false : key === "car" ? [2, 5, 6, 7, 8, 10].includes(di(key, c)) : [0, 1, 2, 3, 5, 6, 9, 12, 13, 14].includes(di(key, c)),
+      apply: ch => {
+        const changes = ch.map(x => ({ ...x, r: x.r + pgOff(key), c: di(key, x.c) }));
+        if (key === "dn") detailGridApply(changes);
+        else applyCells(key, changes);
+      },
       undo, redo,
       onSheet: dir => moveDay(dir),
       onEdge: (dir, c) => {
-        const ord = ["up", "dn", "gai", "car"], t = ord[ord.indexOf(key) + (dir > 0 ? 1 : -1)] || null;
+        const ord = ["up", "dn", "car"], t = ord[ord.indexOf(key) + (dir > 0 ? 1 : -1)] || null;
         if (!t) return false;
         grids[t].enter(dir, Math.min(c, SECS[t].length - 1));
         return true;
@@ -1036,6 +1096,20 @@ function buildSheet() {
   });
   hv("hWx", "天気"); hv("hTmp", "気温", v => { v = tmpOnly(v); return v === "-" || v === "." ? "" : normNum(v); }); hv("hTan", "担当者", v => masterName(v.trim()));
 }
+// 候補の非表示はこのブラウザに保存し、過去の日報と共有マスターはそのまま使う。
+const hiddenGridCandidates = (() => {
+  try { return new Set(JSON.parse(localStorage.getItem("report_hidden_choices") || "[]")); }
+  catch { return new Set(); }
+})();
+const candidateId = (key, c, v) => JSON.stringify([key, c, nk(v)]);
+const candidateHidden = (key, c, v) => hiddenGridCandidates.has(candidateId(key, c, v));
+function hideGridCandidate(key, c, v) {
+  if (!confirm(`「${v}」をこの端末の候補から削除しますか？`)) return false;
+  hiddenGridCandidates.add(candidateId(key, c, v));
+  try { localStorage.setItem("report_hidden_choices", JSON.stringify([...hiddenGridCandidates])); }
+  catch { toast("候補の設定をこの端末に保存できませんでした"); }
+  return true;
+}
 function refreshSheet() {
   detailRenderBrowse();
   const s = site(), d = day();
@@ -1063,11 +1137,11 @@ function refreshSheet() {
   if (document.activeElement !== $("hTmp")) $("hTmp").value = d ? d.気温 : "";
   if (document.activeElement !== $("hTan")) $("hTan").value = d ? d.担当者 : (typeof entryWriterShown === "function" && entryWriterShown() !== null) ? entryWriterShown() : (ME && ME.名前) || "";   // 工事日報で押した行から開いたときは、その行の人（2026-11-21）   // 新規の日報（まだ書いていない日）の記入者＝編集している人。書き始めると日報に入る（writer.js の ensureDay）
   $("hTan").placeholder = s && s.担当者 ? "前回 " + s.担当者 : "";   // 記入者は日によって替わる（2026-10-31 ユーザー）。前回の人は薄い字で見せるだけ
-  { const n = pageCount(d); if ((UI.pg || 0) > n - 1) UI.pg = n - 1;
+  { const n = detailGridPageCount(d); if ((UI.pg || 0) > n - 1) UI.pg = n - 1;
     $("pgNo").textContent = n > 1 ? `（${(UI.pg || 0) + 1}／${n}ページ）` : "";
     $("pgBar").innerHTML = `<button class="sub" data-pg="-1" title="前のページ"${UI.pg ? "" : " disabled"}>◀</button><span class="pgn">${(UI.pg || 0) + 1}／${n}ページ</span><button class="sub" data-pg="1" title="次のページ"${(UI.pg || 0) < n - 1 ? "" : " disabled"}>▶</button><button class="sub" id="pgAdd" title="作業予定・人員・機械が1ページに収まらないとき、この日の入力ページを足す">＋ ページを足す</button>${n > 1 && UI.pg ? `<button class="sub danger" id="pgDel" title="このページの行を消す">このページを消す</button>` : ""}`; }
-  grids.up.render(); grids.dn.render(); grids.gai.render(); grids.car.render();
-  { const n = ((d && d.外注) || []).filter(r => r && r[0]).length; $("cntGai").textContent = n ? `外注 ${n}名（上の作業員の計に入っています）` : ""; }
+  grids.up.render(); grids.dn.render(); grids.car.render();
+
   { const C = ((d && d.車) || []).filter(carHas), L = C.reduce((a, r) => a + (Number(han(String(r[3] ?? ""))) || 0), 0), ec = C.filter(r => r[2] || (r[11] !== "" && r[11] != null) || r[0] === "高速").length;
     $("cntCar").textContent = [L ? `燃料 ${r2(L)}L` : "", ec ? `ETC ${ec}件` : ""].filter(Boolean).join("・"); }
   $("kouSum").innerHTML = kouSumHTML(d, true);
@@ -1107,7 +1181,7 @@ function openMenu(key, x, y, sel) {
     null,
     ...(key === "up" ? [] : [["行の挿入", "Ctrl+Shift+＋", () => rowOp(key, "insert", sel.r0, sel.r1 - sel.r0 + 1)]]),   // 作業内容は5行だけなので出さない
     ["行の削除", "Ctrl+－", () => rowOp(key, "delete", sel.r0, sel.r1 - sel.r0 + 1)],
-    ["数式と値のクリア", "Delete", () => { const ch = []; for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) if (!SECS[key][c].ro) ch.push({ r: r + pgOff(key), c: di(key, c), v: "" }); applyCells(key, ch); }],
+    ["数式と値のクリア", "Delete", () => { const ch = []; for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) if (!SECS[key][c].ro) ch.push({ r: r + pgOff(key), c: di(key, c), v: "" }); if (key === "dn") detailGridApply(ch); else applyCells(key, ch); }],
     ...(key === "up" ? [null, ["作業予定を完了報告へコピー（選んだ行）", "", () => planToDone(sel.r0 + pgOff("up"), sel.r1 + pgOff("up"))]] : [null, ["候補から選ぶ", "Alt+↓", () => grids[key].showList()]])
   ];
   m.innerHTML = items.map((it, i) => it ? `<div data-i="${i}"><span>${it[0]}</span><kbd>${it[1]}</kbd></div>` : "<hr>").join("");
@@ -1462,7 +1536,7 @@ $("pgBar").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.pg) { goPage((UI.pg || 0) + Number(b.dataset.pg)); return; }
   if (!site() || !canEdit()) return;
-  if (b.id === "pgAdd") { pushUndo(); const d = ensureDay(); d.頁 = pageCount(d) + 1; d.更新 = now(); UI.pg = d.頁 - 1; save(); refreshSheet(); toast(`${d.頁}ページ目を足しました（何も書かなければ、ほかへ移るときに消すか聞きます）`, 4000); return; }
+  if (b.id === "pgAdd") { pushUndo(); const d = ensureDay(); d.頁 = detailGridPageCount(d) + 1; d.更新 = now(); UI.pg = d.頁 - 1; save(); refreshSheet(); toast(`${d.頁}ページ目を足しました（何も書かなければ、ほかへ移るときに消すか聞きます）`, 4000); return; }
   if (b.id === "pgDel") {
     const d = day(); if (!d || !UI.pg) return;
     if (!pageEmpty(d, UI.pg) && !confirm(`${UI.pg + 1}ページ目に書いた作業予定・完了報告・作業員・高速・燃料の行も消えます。このページを消しますか？`)) return;
@@ -2058,7 +2132,7 @@ function askSwap(q) {
 async function answerSwap(q, ans) {
   const id = LOCK.site; if (!id) return;
   if (ans === "交代") {   // 入力中の欄を確定して保存してから渡す
-    for (const k of ["up", "dn", "gai", "car"]) if (grids[k] && grids[k].editing()) grids[k].commit();
+    for (const k of ["up", "dn", "car"]) if (grids[k] && grids[k].editing()) grids[k].commit();
     try { await Promise.race([sync(), new Promise(r => setTimeout(r, 5000))]); } catch (e) { }
   }
   try {
@@ -2593,7 +2667,7 @@ function renderMaster() {
       <tr><th>夜の定時の終業</th><td><input data-sf="夜終業" value="${esc(s.夜終業)}" inputmode="numeric"></td></tr>
       <tr><th>締め日</th><td><input data-sf="締め日" value="${esc(s.締め日)}" inputmode="numeric" title="20 → 21日〜翌月20日。0 か 31 → 月末締め"></td></tr>
       <tr><th>累計の数え方</th><td><select data-sf="累計"><option${s.累計 === "期間" ? " selected" : ""}>期間</option><option${s.累計 === "全体" ? " selected" : ""}>全体</option></select></td></tr>
-      </table><p class="note">勤務：昼＝昼の現場、夜＝夜の現場、昼夜＝作業員の行の「昼夜」で昼・夜を分ける（名前を入れると昼。夜勤の人は「夜」）。夜の定時は日をまたいでよい（21:00〜6:00）。<br>残業時間＝その人の昼夜の定時の終業より遅い分＋始業より早い分（早出）。作業員の終業時間を入れると自動。<br>累計：期間＝締め期間の中で足す／全体＝この現場のはじめから足す。</p></div>`);
+      </table><p class="note">勤務：昼＝昼の現場、夜＝夜の現場、昼夜＝作業員の行の「昼夜」で昼・夜を分ける（名前を入れると昼。夜勤の人は「夜」）。夜の定時は日をまたいでよい（21:00〜5:00）。<br>残業時間＝その人の昼夜の定時の終業より遅い分＋始業より早い分（早出）。作業員の終業時間を入れると自動。<br>累計：期間＝締め期間の中で足す／全体＝この現場のはじめから足す。</p></div>`);
     h.push(rosterHTML(s));
     h.push(`<div class="mbox"><h4>使用機材</h4><table class="ed"><tr><th>使用機材</th><th>規格・形式</th><th>所有者</th><th></th></tr>`);
     const os = owners(s), nAbbr = Object.values(s.日).reduce((a, d) => a + d.下.filter(r => r && r[5] && splitOwner(r[5]).所有者).length, 0) + s.機材.filter(m => splitOwner(m.名前).所有者).length;

@@ -524,3 +524,5 @@ table.smlist tr:not(.has) td { color: #999; }
 @media print { .backcal { display: none; } }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
+
+.xllist .xllist-items [data-i] { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; min-height: 30px; height: auto; }

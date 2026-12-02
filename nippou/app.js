@@ -187,7 +187,14 @@ async function saveMonth(m) {
   try {
     for (let tries = 0; tries < 5; tries++) {
       const n = f.pending.length;
-      try { const r = await nippouStore.put(fileName(m), f.doc, f.eTag); f.eTag = r.eTag; f.pending.splice(0, n); f.err = null; break; }
+      try {
+        const r = await nippouStore.put(fileName(m), f.doc, f.eTag);
+        f.eTag = r.eTag;
+        f.pending.splice(0, n);
+        f.err = null;
+        delete DOCS[m];
+        break;
+      }
       catch (e) {
         if (e.status !== 412 && e.status !== 409) throw e;
         const fresh = await nippouStore.get(fileName(m)), d = fresh ? fresh.data : blankDoc(m);
@@ -469,9 +476,10 @@ function drum(v, done) {
 /* ---------- 画面 ---------- */
 function render() {
   const k = S.day, d = dateOf(k);
-  $("dLabel").textContent = `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`;
+  document.body.classList.toggle("calendar-view", S.view === "cal");
+  $("dLabel").textContent = S.view === "cal" ? `${d.getFullYear()}年${d.getMonth() + 1}月` : `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`;
   $("inDay").value = k;
-  $("bToday").hidden = k === todayKey();
+  $("bToday").hidden = S.view !== "cal" && k === todayKey();
   $("bMe").textContent = "👤 " + (S.me.name || "名前");
   const mc = document.querySelector('#menu [data-m="cards"]'); if (mc) mc.textContent = `${S.me.name || ""} の日報（カードで書く）`;
   $("bAdd").textContent = S.view === "site" ? "＋ この現場に書く" : "＋ 現場名(行先)を追加";
@@ -727,13 +735,33 @@ const onSite = r => !!S.site && (onSite0(r, S.site) || (!!r.関連現場 && onSi
 const DOCS = {};   // 月 → { t, docs }（全員の私の日報。20秒で読み直す）
 async function monthDocs(m, force) {
   const c = DOCS[m];
+  const initial = S.F[m], initialTag = initial?.eTag;
+  let docs = c?.docs || [], fetchedMine = false;
   if (!c || force || Date.now() - c.t > 20000) {
     const files = (await nippouStore.list()).filter(f => f.name.startsWith("個人_") && f.name.endsWith(`_${m}.json`));
-    const docs = (await Promise.all(files.map(f => nippouStore.get(f.name).catch(() => null)))).filter(Boolean).map(x => x.data);
-    DOCS[m] = { t: Date.now(), docs };
+    const ownFile = fileName(m);
+    const entries = await Promise.all(files.map(async f => {
+      const record = await nippouStore.get(f.name).catch(() => null);
+      return { name: f.name, record };
+    }));
+    docs = entries.flatMap(x => x.record ? [x.record.data] : []);
+    const own = entries.find(x => x.name === ownFile);
+    const f = S.F[m];
+    const locallyChanged = !!(f && (f !== initial || f.eTag !== initialTag || f.pending.length || f.saving));
+    fetchedMine = !!own?.record;
+    if (f && !locallyChanged && own?.record) {
+      f.doc = own.record.data;
+      f.eTag = own.record.eTag;
+      f.loaded = true;
+    }
+    if (!locallyChanged && entries.every(x => x.record)) DOCS[m] = { t: Date.now(), docs };
+    if (locallyChanged || (own && !fetchedMine)) {
+      return docs.filter(x => !f?.loaded || nk(x.名前) !== nk(S.me.name)).concat(f?.loaded ? [f.doc] : []);
+    }
   }
-  const mine = S.F[m] && S.F[m].loaded ? S.F[m].doc : null;   // 自分の分は書きかけも入れる
-  return DOCS[m].docs.filter(x => !mine || nk(x.名前) !== nk(S.me.name)).concat(mine ? [mine] : []);
+  const f = S.F[m];
+  if (!f?.loaded || (!f.pending.length && !f.saving)) return docs;
+  return docs.filter(x => nk(x.名前) !== nk(S.me.name)).concat(f.doc);
 }
 function openSite(place, code) {
   if (!place) { toast("先に現場名（行先）を書いてください"); return; }
@@ -900,9 +928,14 @@ async function renderList() {
     const places = [...new Set(rs.map(r => titleOf(r)).filter(Boolean))].join("　"), by = [...new Set(xs.filter(x => nk(x.who) !== nk(who)).map(x => x.who))];
     return `<tr data-k="${k}" class="${dayCls(k)}"><td class="num">${+k.slice(8)}</td><td>${WD[dow(k)]}</td><td>${esc(places)}${by.length ? `<br><small class="plan">記入：${esc(by.join("、"))}</small>` : ""}</td><td>${w.plan && w.t ? `<span class="plan">予定：${esc(w.t)}</span>` : esc(w.t)}${xs.some(x => !x.rep) ? `<span class="mk">書きかけ</span>` : ""}</td></tr>`;
   }).join("");
-  $("all").innerHTML = `<h3 class="lhead">${+m.slice(5)}月　<select id="lWho">${names.map(n => `<option${n === who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><small>◀▶ で月を移る・行を押すとその日</small></h3>
+  // 2026-11-21 ユーザー：◀▶ で月を移るのが動かない → やめて、表の見出しの上に月のタブ（前の5か月〜次の月）
+  const tm = monthOf(todayKey()), tabs = []; for (let i = -5; i <= 1; i++) { const d = dateOf(tm + "-01"); d.setMonth(d.getMonth() + i); tabs.push(monthOf(keyOf(d))); }
+  if (!tabs.includes(m)) { tabs.push(m); tabs.sort(); }
+  $("all").innerHTML = `<h3 class="lhead"><select id="lWho">${names.map(n => `<option${n === who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><small>行を押すとその日</small></h3>
+    <div class="tabs mtabs">${tabs.map(x => `<button type="button" data-lm="${x}"${x === m ? ` class="on"` : ""}>${x.slice(0, 4) !== tm.slice(0, 4) ? x.slice(0, 4) + "年" : ""}${+x.slice(5)}月</button>`).join("")}</div>
     <table class="list mlist"><thead><tr><th>日</th><th>曜日</th><th>現場</th><th>作業内容</th></tr></thead><tbody>${body}</tbody></table>`;
   $("lWho").onchange = () => { S.who = $("lWho").value; renderList(); };
+  $("all").querySelector(".mtabs").onclick = e => { const b = e.target.closest("[data-lm]"); if (!b || b.dataset.lm === m) return; S.day = b.dataset.lm === tm ? todayKey() : b.dataset.lm + "-01"; renderList(); };
   $("all").querySelector("tbody").onclick = e => { const tr = e.target.closest("tr[data-k]"); if (!tr) return; if (S.site) { S.view = "site"; S.tab = "day"; return setDay(tr.dataset.k); } openDay(tr.dataset.k, who); };   // Vr005：行を押すとその日の日報
 }
 // 私の月の集計（「…」→ この月の集計）

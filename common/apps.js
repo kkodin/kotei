@@ -14,8 +14,10 @@ window.HX = window.HX || {};
     { id: "kikai", name: "機械予定", path: "kikai/", title: "自社機械稼働表" },
     { id: "bukai", name: "部会資料", path: "bukai/", title: "工事部会資料" },
     { id: "haichi", name: "配置表", path: "haichi/", title: "配置表（見るだけ）" },
-    { id: "meibo", name: "名簿", path: "meibo/", title: "人の名簿（確かめる・直す・足す・退職）" }
+    { id: "meibo", name: "名簿", path: "meibo/", title: "人の名簿（確かめる・直す・足す・退職）" },
   ];
+  // 日報スマホ（2026-11-18 試作 → 2026-11-19 ユーザー：本物の日報へ書くようにして本番へ）
+  HX.APPS.push({ id: "spnippou", name: "日報スマホ", path: "sp-nippou/", title: "日報スマホ（スマホで日報を書く。PC の詳細日報と同じ日報）" });
   HX.demo = new URLSearchParams(location.search).has("demo");
   HX.appUrl = function (id, query) {
     const a = HX.APPS.find(x => x.id === id); if (!a) throw new Error("アプリが無い：" + id);
@@ -28,6 +30,20 @@ window.HX = window.HX || {};
     return HX.APPS.filter(a => p.startsWith(new URL(a.path, HX.root).href)).sort((a, b) => b.path.length - a.path.length)[0] || null;
   };
   HX.go = (id, query) => { location.href = HX.appUrl(id, query); };   // 同じ窓で（2026-11-03 ユーザー）
+  /* 2026-12-02：スマホ（指で触り短い辺が600px未満）の日報は、直接・カレンダー・アプリ内の入口すべてスマホ表示へ。
+     作業報告カレンダーはカレンダー表示。PC・iPadと明示した ?pc はPC表示。
+     過去のPC版選択は通常の入口へ持ち越さず、日付・現場などの引数を保って移す。 */
+  HX.isPhone = () => { try { return matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600; } catch (e) { return false; } };
+  HX.setView = v => { try { if (v) localStorage.setItem("hx_view", v); else localStorage.removeItem("hx_view"); } catch (e) { } };
+  (function () {
+    const q = new URLSearchParams(location.search), cur = HX.here();
+    if (q.has("pc")) { HX.setView("pc"); return; }
+    // 2026-12-02：スマホの日報閲覧は入口を問わずスマホ画面へ。明示した ?pc だけPC表示。
+    if (!cur || cur.id !== "shousai" || !HX.isPhone()) return;
+    HX.setView("");
+    q.delete("stay");
+    location.replace(HX.appUrl("spnippou", q.size ? "?" + q.toString() : ""));
+  })();
   HX.renderApps = function (el, opt) {
     const o = opt || {}, cur = HX.here(), skip = new Set([cur && cur.id, ...(o.skip || [])]);
     // only：出すアプリをこの順で（2026-11-17 ユーザー：工程管理のアプリには 工事日報・全体工程・機械予定 の3つ）。<nav data-hx-apps="nippou,kotei,kikai">

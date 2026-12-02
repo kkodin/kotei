@@ -50,7 +50,7 @@ function rowOfDay(s, k, d, old) {
   const ppl = (d.下 || []).filter(r => r && r[0] && nk(r[0]) !== nk(w)).map(r => masterName(r[0]));
   const gai = new Map();
   (d.外注 || []).forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co); g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(g.名前.length); });
-  const mach = [...new Set((d.下 || []).filter(r => r && r[5] && !/通勤/.test(r[5])).map(r => r[5] + (r[6] ? " " + r[6] : "")))];
+  const mach = [...new Set((d.下 || []).filter(r => r && r[5] && Number(r[7]) > 0 && !/通勤/.test(r[5])).map(r => r[5] + (r[6] ? " " + r[6] : "")))];
   const L = (d.上 || []).filter(r => r && (r[1] || r[4])).map(r => ({ 予定: String(r[1] || ""), 報告: String(r[4] || "") }));
   const sh = self ? shiftOf(self, s) : s.勤務 === "夜" ? "夜" : "昼";
   // 本社（2026-11-18）：現場名が本社 → 行先「本社」。（本社）✓ → 工事日報の「本社＋現場名」と同じ形（行先「本社」・関連現場）

@@ -19,6 +19,7 @@
     // 2026-11-18 ユーザー：マスターを直す仕組みもここから開く。社員は名簿の人しか選べないので、新しい人はここで足す
     { name: "名簿（人のマスター）", path: "meibo/", note: "人を確かめる・直す・足す・退職" }
   ];
+  APPS.push({ name: "日報スマホ", path: "sp-nippou/", note: "スマホで日報を閲覧・入力" });
   const demo = new URLSearchParams(location.search).has("demo");
   const urlOf = a => new URL(a.path + (demo ? "?demo" : ""), ROOT).href;
   // いまのアプリ：アドレスがいちばん長く当てはまるもの（nippou/shousai/ は nippou/ より先）

@@ -1,0 +1,106 @@
+/* 2026-12-02：利用者のクロジカ参考画像に合わせたカレンダー。 */
+body.calendar-view { background: #fff; color: #303030; }
+.calendar-view #top { background: #fff; color: #303030; height: 62px; border-bottom: 1px solid #e1e1e1; box-shadow: 0 2px 5px #00000008; gap: 12px; }
+.calendar-view #top button, .calendar-view #top .appTitle { color: #555; }
+.calendar-view #top .appTitle { font-weight: 600; }
+.calendar-view #top .date { font-size: 22px; font-weight: 500; }
+.calendar-view #top .date::after { content: '⌄'; margin-left: 9px; color: #888; }
+.calendar-view #top .nav, .calendar-view #bWeek { display: none; }
+.calendar-view #top .today { background: #f0f0f0; border: 0; border-radius: 3px; padding: 8px 16px; }
+.calendar-view #top .sync { color: #617653; font-size: 12px; }
+.calendar-view #app.wide { max-width: none; padding: 0 20px 70px; }
+.calendar-view #dayHead { margin: 0; padding: 14px 0 12px; }
+.calendar-view .calbar { gap: 10px 16px; }
+.calendar-view .cal-navigation { display: flex; align-items: center; gap: 3px; }
+.calendar-view .cal-navigation button { border: 0; background: transparent; color: #888; font-size: 28px; width: 38px; padding: 0; border-radius: 4px; }
+.calendar-view .cal-navigation button:hover { background: #f0f0f0; color: #333; }
+.calendar-view .cttl { font-size: 14px; font-weight: 500; min-width: 230px; text-align: center; color: #555; }
+.calendar-view .calbar .tabs { display: flex; gap: 0; border: 1px solid #ddd; border-radius: 4px; overflow: auto; white-space: nowrap; }
+.calendar-view .calbar .tabs button { background: #fff; color: #666; font-size: 13px; padding: 7px 12px; border: 0; border-right: 1px solid #e5e5e5; border-radius: 0; min-height: 36px; }
+.calendar-view .calbar .tabs button:last-child { border-right: 0; }
+.calendar-view .calbar .tabs button.on { background: #edf5e6; color: #426d27; box-shadow: inset 0 -3px #9bc86e; font-weight: bold; }
+.calendar-view .cal-tools { position: relative; margin-left: auto; font-size: 13px; }
+.calendar-view .cal-tools summary { cursor: pointer; padding: 9px 12px; border: 1px solid #ddd; border-radius: 4px; list-style: none; }
+.calendar-view .cal-toolbox { position: absolute; right: 0; top: 42px; z-index: 15; width: 230px; padding: 12px; display: grid; gap: 9px; background: #fff; border: 1px solid #ddd; box-shadow: 0 5px 20px #0002; border-radius: 5px; }
+.calendar-view .cal-toolbox button { min-height: 38px; font-size: 13px; }
+.calendar-view .cal .cwrap { border-radius: 0; border-color: #d4d4d4; overscroll-behavior: contain; }
+.calendar-view .cal { display: block; }
+.calendar-view table.cg { min-width: 1140px; }
+.calendar-view table.cg th.nm { width: 112px; min-width: 112px; text-align: center; font-size: calc(14px * var(--fs)); color: #333; }
+.calendar-view table.cg th.nm .dot { display: none; }
+.calendar-view table.cg td { height: 74px; padding: 3px; }
+.calendar-view table.cg th, .calendar-view table.cg td, .calendar-view table.mg th, .calendar-view table.mg td { border-color: #d4d4d4; }
+.calendar-view table.cg thead th, .calendar-view table.mg th { background: #fff; padding: 10px 4px; color: #333; }
+.calendar-view table.cg thead th b { font-size: calc(22px * var(--fs)); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; }
+.calendar-view table.cg thead th.today b { background: #a6ce7b; border-radius: 50%; padding: 0; }
+.calendar-view table.cg thead th small { font-size: calc(13px * var(--fs)); }
+.calendar-view table.cg td.today, .calendar-view table.mg td.today, .calendar-view .time-grid td.today { background: #f4fbe9; }
+.calendar-view table.cg td.sun, .calendar-view table.cg td.sat, .calendar-view table.mg td.sun, .calendar-view table.mg td.sat { background: #fcf6ed; }
+.calendar-view table.cg td.today { background: #f4fbe9; }
+.calendar-view .cal .ev { min-height: 24px; line-height: 1.5; border-radius: 3px; font-size: calc(13px * var(--fs)); margin: 1px 0 3px; padding: 2px 5px; }
+.calendar-view .cal .ev.draft { opacity: .9; background-image: none; }
+.calendar-view .cal .ev:focus-visible, .calendar-view [data-day]:focus-visible { outline: 3px solid #ef842d; outline-offset: -2px; }
+.calendar-view .cal .ev.tm { border-left-width: 3px; }
+.calendar-view table.mg { min-width: 720px; }
+.calendar-view table.mg td { height: 160px; }
+.calendar-view table.mg .dn { font-size: calc(20px * var(--fs)); min-width: 30px; line-height: 30px; text-align: center; margin-bottom: 8px; border-radius: 50%; }
+.calendar-view table.mg .ev { font-size: calc(12px * var(--fs)); }
+.calendar-view table.mg td.out { opacity: .7; }
+.calendar-view #bar { background: transparent; border: 0; box-shadow: none; pointer-events: none; padding: 0 20px 12px; justify-content: flex-end; gap: 10px; }
+.calendar-view #bar button { pointer-events: auto; box-shadow: 0 3px 8px #0002; }
+.calendar-view #bAdd { flex: none; border-radius: 28px; background: #ee7c28; color: white; min-height: 50px; border: 0; padding: 8px 22px; font-size: 14px; }
+.calendar-view #bMore { border-radius: 50%; background: #fff; width: 46px; min-height: 46px; }
+.calendar-view .hint { color: #777; font-size: 12px; margin: 9px 0; }
+.time-grid { border-collapse: collapse; table-layout: fixed; width: 100%; min-width: 1120px; }
+.time-grid.single { min-width: 0; }
+.time-grid th, .time-grid td { border: 1px solid #d4d4d4; padding: 3px; vertical-align: top; }
+.time-grid thead th { background: #fff; cursor: pointer; padding: 9px 3px; font-weight: normal; }
+.time-grid thead b { display: inline-flex; width: 34px; height: 34px; align-items: center; justify-content: center; font-size: 22px; }
+.time-grid thead .today b { border-radius: 50%; color: #fff; background: #a6ce7b; }
+.time-grid .time-label { position: sticky; left: 0; z-index: 3; width: 62px; background: #fff; color: #777; font-size: 11px; font-weight: normal; text-align: center; }
+.time-grid thead .time-label { z-index: 4; }
+.time-grid .all-day td { min-height: 75px; padding: 10px 3px; }
+.time-grid .all-day .time-label { vertical-align: middle; }
+.time-grid .hours { position: sticky; height: 1152px; padding: 0; }
+.time-grid .hours span { position: absolute; right: 7px; line-height: 18px; }
+.time-grid .time-column { padding: 0; background-image: repeating-linear-gradient(to bottom, transparent 0 23px, #e7e7e7 23px 24px, transparent 24px 47px, #ccc 47px 48px); }
+.time-grid .time-canvas { position: relative; height: 1152px; }
+.time-grid .time-event { position: absolute; padding: 1px 2px; min-width: 0; }
+.time-grid .time-event .ev { background: var(--c); color: white; height: 100%; white-space: normal; border: 0; overflow: hidden; }
+.time-grid .time-event .ev small { color: white; }
+@media (max-width: 759px) {
+  .calendar-view #top { gap: 4px; padding-left: 7px; padding-right: 7px; height: 56px; }
+  .calendar-view #top .appTitle { max-width: 88px; font-size: 11px; white-space: normal; line-height: 1.3; padding: 2px; }
+  .calendar-view #top .date { font-size: 17px; padding: 4px 2px; }
+  .calendar-view #top .date::after { margin-left: 3px; }
+  .calendar-view #top .today { padding: 6px 10px; font-size: 13px; }
+  .calendar-view #top .sync { display: none; }
+  .calendar-view #top .me { max-width: 62px; font-size: 11px; padding: 3px; }
+  .calendar-view #app.wide { padding: 0 0 75px; }
+  .calendar-view #dayHead { padding: 6px 7px 9px; }
+  .calendar-view .calbar { gap: 7px; }
+  .calendar-view .cal-navigation { width: 100%; justify-content: center; }
+  .calendar-view .cal-navigation .cttl { order: 0; flex-basis: auto; min-width: 195px; font-size: 12px; }
+  .calendar-view .cal-navigation button { width: 30px; min-height: 32px; font-size: 24px; }
+  .calendar-view .calbar .tabs { max-width: calc(100% - 80px); }
+  .calendar-view .calbar .tabs button { font-size: 12px; padding: 7px 10px; }
+  .calendar-view .cal-tools { font-size: 11px; }
+  .calendar-view .cal-tools summary { padding: 9px 5px; }
+  .calendar-view #cKuro { display: block; }
+  .calendar-view table.cg { min-width: 850px; }
+  .calendar-view table.cg th.nm { width: 100px; min-width: 100px; }
+  .calendar-view table.cg td { height: 76px; }
+  .calendar-view table.mg { min-width: 0; }
+  .calendar-view table.mg td { padding: 1px; height: 155px; }
+  .calendar-view table.mg .ev { font-size: 10px; min-height: 20px; padding: 2px; }
+  .calendar-view table.mg .ev.tm small { font-size: 8px; }
+  .calendar-view table.mg .dn { font-size: 17px; min-width: 25px; line-height: 25px; margin-bottom: 6px; }
+  .calendar-view table.mg .hol { font-size: 9px; display: block; overflow: hidden; white-space: nowrap; }
+  .calendar-view .time-grid { min-width: 810px; }
+  .calendar-view .time-grid.single { min-width: 0; }
+  .calendar-view #bar { padding: 0 12px 12px; }
+  .calendar-view #bAdd { font-size: 0; width: 56px; height: 56px; padding: 0; }
+  .calendar-view #bAdd::before { content: '✎'; font-size: 31px; }
+  .calendar-view #bMore { width: 40px; min-height: 40px; }
+  .calendar-view .hint { padding: 0 8px; }
+}

@@ -1,0 +1,10 @@
+.report-time { width: min(320px, 88vw); padding: 0; border: 1px solid #8493a4; border-radius: 12px; background: #fff; color: #162638; }
+.report-time::backdrop { background: #09142366; }
+.report-time-head { display: flex; align-items: center; gap: 8px; padding: 8px; background: #edf2f7; cursor: move; touch-action: none; }
+.report-time-head strong { margin-right: auto; }
+.report-time button { cursor: pointer; }
+.report-time-head button { min-height: 36px; }
+.report-time-body { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; gap: 14px; padding: 12px; }
+.report-time-wheel { height: 200px; overflow-y: auto; overscroll-behavior: contain; padding-block: 80px; box-sizing: border-box; scroll-snap-type: y mandatory; }
+.report-time-wheel button { display: block; width: 100%; height: 40px; padding: 0; box-sizing: border-box; border: 0; background: transparent; font: inherit; color: inherit; scroll-snap-align: center; }
+.report-time-wheel button.selected { background: #dae9fc; font-weight: bold; }

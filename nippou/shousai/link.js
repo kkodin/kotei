@@ -33,16 +33,41 @@ const demoNippou = () => { try { return JSON.parse(localStorage.getItem("nippou_
 async function nippouDocs(m, force) {
   const c = LK.ndocs[m]; if (c && !force && Date.now() - c.t < 30000) return c.docs;
   let docs = [];
+  let incomplete = false;
   if (DEMO) docs = Object.entries(demoNippou()).filter(([n]) => n.startsWith("日報/個人_") && n.endsWith(`_${m}.json`)).map(([, x]) => x.data);
   else {
     const F = CFG.kotei, auth = { headers: { Authorization: "Bearer " + await token() } };
-    // $select に @microsoft.graph.downloadUrl を書くと、その欄が返らず中身を1つも読めなかった（2026-11-21 確認：19件あるのに0件）。$select は付けない
-    const res = await fetch(`${GRAPH}/drives/${F.driveId}/items/${F.itemId}:/${enc("日報")}:/children?$top=999`, auth);
-    if (!res.ok) throw httpErr(res, "工事日報");
-    const L = (await res.json()).value.filter(x => x.name.startsWith("個人_") && x.name.endsWith(`_${m}.json`));
-    docs = (await Promise.all(L.map(x => fetch(x["@microsoft.graph.downloadUrl"], { cache: "no-store" }).then(r => r.json()).catch(() => null)))).filter(Boolean);
+    const base = `${GRAPH}/drives/${F.driveId}/items/${F.itemId}:/${enc("日報")}`;
+    const files = [];
+    let url = base + ":/children?$top=999";
+    while (url) {
+      const res = await fetch(url, auth);
+      if (!res.ok) throw httpErr(res, "工事日報");
+      const page = await res.json();
+      files.push(...page.value.filter(x => x.name.startsWith("個人_") && x.name.endsWith(`_${m}.json`)));
+      url = page["@odata.nextLink"];
+    }
+    for (let i = 0; i < files.length; i += 8) {
+      const batch = await Promise.allSettled(files.slice(i, i + 8).map(async file => {
+        let download = file["@microsoft.graph.downloadUrl"];
+        if (!download) {
+          const meta = await fetch(`${base}/${enc(file.name)}`, { ...auth, cache: "no-store" });
+          if (!meta.ok) throw httpErr(meta, "工事日報");
+          download = (await meta.json())["@microsoft.graph.downloadUrl"];
+        }
+        if (!download) throw new Error("工事日報をダウンロードできません");
+        const res = await fetch(download, { cache: "no-store" });
+        if (!res.ok) throw httpErr(res, "工事日報");
+        return res.json();
+      }));
+      for (const item of batch) {
+        if (item.status === "fulfilled") docs.push(item.value);
+        else incomplete = true;
+      }
+    }
   }
-  LK.ndocs[m] = { t: Date.now(), docs };
+  if (incomplete && !docs.length) throw new Error("工事日報のファイルを読み込めませんでした");
+  if (!incomplete) LK.ndocs[m] = { t: Date.now(), docs };
   return docs;
 }
 const KFILE = "稼働データ.json";
@@ -168,7 +193,7 @@ async function kikaiPush(s, k) {
   const first = await kikaiDoc(); if (!first) return;
   const ms = (first.機械 || []).filter(m => !m.使わない), find = r => { const L = ms.filter(m => nk(m.名前) === nk(r[5])), e = L.find(m => nk(m.規格 || "") === nk(r[6] || "")); return e || (L.length === 1 ? L[0] : null); };
   const used = [];
-  (d.下 || []).forEach(r => { if (!r || !r[5] || r[13] !== SELF) return; const m = find(r); if (m && !used.some(u => u.m.id === m.id)) used.push({ m, sh: shiftOf(r, s) }); });
+  (d.下 || []).forEach(r => { if (!r || !r[5] || !(Number(r[7]) > 0) || r[13] !== SELF) return; const m = find(r); if (m && !used.some(u => u.m.id === m.id)) used.push({ m, sh: shiftOf(r, s) }); });
   const unused = d.未使用機材 || [], sig = JSON.stringify([used.map(u => u.m.id + u.sh).sort(), [...unused].sort()]);
   if (d.稼働 === sig || (!used.length && !unused.length && !d.稼働)) return;
   const ids = used.map(() => "n" + uid());
@@ -204,27 +229,15 @@ async function kikaiPush(s, k) {
   }
 }
 
-/* ---------- 機械の予定（記入者が確定する） ---------- */
+/* ---------- 機械の予定 ---------- */
 async function linkPaintKikai() {
-  const el = $("kikaiPlan"), s = site(), k = UI.day; if (!el) return;
+  const el = $("kikaiPlan"), s = site(), k = UI.day;
+  if (!el) return;
   if (!s || !signedIn()) { el.innerHTML = ""; return; }
   const doc = await kikaiDoc().catch(() => null);
   if (site() !== s || UI.day !== k) return;
-  const P = doc ? kikaiPlans(s, k, doc) : [], d = day();
-  if (!P.length) { el.innerHTML = ""; LK.left = []; return; }
-  const st = p => rowOfMach(d, p.m) ? "used" : (((d && d.未使用機材) || []).includes(p.m.id) || (p.y.未使用 || []).includes(k)) ? "no" : "";
-  const left = P.filter(p => !st(p)); LK.left = left.map(p => kikaiName(p.m));
-  el.innerHTML = `<div class="secT"><b>機械の予定（自社機械稼働表）</b>${left.length ? `<span class="warn">${left.length}台 まだ確定していません。使ったかどうかを押してください</span>` : `<span class="cnt">全部確定しました</span>`}</div>
-    <div class="kpL">${P.map(p => { const t = st(p); return `<div class="kpI ${t}"><span class="kpN">${t === "used" ? "✓ " : t === "no" ? "× " : ""}${esc(kikaiName(p.m))}<small>${esc(p.y.区分 || "昼")}</small></span><button type="button" class="sub small${t === "used" ? " on" : ""}" data-kuse="${esc(p.m.id)}">使った（確定）</button><button type="button" class="sub small${t === "no" ? " on" : ""}" data-kno="${esc(p.m.id)}">使わなかった</button></div>`; }).join("")}</div>`;
-  el.querySelectorAll("[data-kuse]").forEach(b => b.onclick = () => { if (!canEdit()) return; const p = P.find(x => x.m.id === b.dataset.kuse), dd = ensureDay();
-    dd.未使用機材 = (dd.未使用機材 || []).filter(x => x !== p.m.id);
-    if (!rowOfMach(dd, p.m)) linkPut("dn", slotOf(dd.下, 5), [[5, p.m.名前], [6, p.m.規格 || ""], [13, SELF], [7, "1"]]); else { dd.更新 = now(); save(); refreshSheet(); }
-    kikaiPush(s, k).catch(e => toast("自社機械稼働表に書けませんでした：" + e.message, 6000)); });
-  el.querySelectorAll("[data-kno]").forEach(b => b.onclick = () => { if (!canEdit()) return; const p = P.find(x => x.m.id === b.dataset.kno), dd = ensureDay();
-    (dd.未使用機材 ||= []).includes(p.m.id) || dd.未使用機材.push(p.m.id);
-    const row = rowOfMach(dd, p.m); if (row) { const i = dd.下.indexOf(row); applyCells("dn", [5, 6, 7, 13].map(c => ({ r: i, c, v: "" })), true); }
-    dd.更新 = now(); save(); refreshSheet();
-    kikaiPush(s, k).catch(e => toast("自社機械稼働表に書けませんでした：" + e.message, 6000)); });
+  const plans = doc ? kikaiPlans(s, k, doc) : [];
+  el.innerHTML = plans.length ? `<div class="secT"><b>機械の予定（自社機械稼働表）</b><span>${plans.map(p => esc(kikaiName(p.m) + "（" + (p.y.区分 || "昼") + "）")).join("・")}</span></div>` : "";
 }
 
 /* ---------- 確かめ（前の日のコピーのまま・配置表とのちがい） ---------- */
@@ -261,10 +274,8 @@ async function linkCheck(s, k, tk) {
   const doc = await kikaiDoc().catch(() => null);
   if (tk !== LK.chk) return;
   if (doc) {
-    const P = kikaiPlans(s, k, doc), names2 = kikaiSiteNames(s, doc), ms = doc.機械 || [];
-    const left = P.filter(p => !rowOfMach(d, p.m) && !(d.未使用機材 || []).includes(p.m.id) && !(p.y.未使用 || []).includes(k)).map(p => kikaiName(p.m));
-    if (left.length) L.push(`稼働表に予定があるのに、確定していない機械：${left.join("、")}`);
-    (d.下 || []).forEach(r => { if (!r || !r[5] || r[13] !== SELF) return; const m = ms.find(v => nk(v.名前) === nk(r[5]) && nk(v.規格 || "") === nk(r[6] || "")); if (!m) return;
+    const names2 = kikaiSiteNames(s, doc), ms = doc.機械 || [];
+    (d.下 || []).forEach(r => { if (!r || !r[5] || !(Number(r[7]) > 0) || r[13] !== SELF) return; const m = ms.find(v => nk(v.名前) === nk(r[5]) && nk(v.規格 || "") === nk(r[6] || "")); if (!m) return;
       const y = (doc.予約 || []).find(y => y.機械 === m.id && y.状態 !== "仮" && (y.区分 || "昼") === shiftOf(r, s) && kikaiWorks(y, k) && !names2.includes(nk(y.現場)));
       if (y) L.push(`${kikaiName(m)} は稼働表ではこの日「${y.現場}」に予約があります`); });
   }
