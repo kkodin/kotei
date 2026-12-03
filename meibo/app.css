@@ -116,3 +116,5 @@ dialog#dlg { position: fixed; max-height: calc(100vh - 32px); overflow: hidden; 
 #dlgBody .dbody { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 14px 18px 18px; display: grid; gap: 10px; align-content: start; }
 #tbl.grid select { width: 100%; min-width: 80px; border: none; background: transparent; padding: 6px 4px; font: inherit; font-size: 14px; color: var(--fg); }
 #tbl.grid select:focus { outline: 2px solid #2e6b4f; outline-offset: -2px; background: #fff; }
+/* §3.5.1-4：窓を開いている間は背景を回さない */
+html:has(dialog[open]) { overflow: hidden; }

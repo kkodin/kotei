@@ -136,7 +136,7 @@
     if (e.button !== 0) return;
     const td = e.target.closest("td"); if (!isData(td)) { if (!e.target.closest(".ctx")) { sel = null; paint(); } return; }
     const p = posOf(td);
-    if (e.shiftKey && sel && sel.ti === p.ti) { e.preventDefault(); sel.r1 = p.r; sel.c1 = p.c; paint(); return; }
+    if (e.shiftKey && sel && sel.ti === p.ti) { e.preventDefault(); sel.r1 = p.r; sel.c1 = p.c; paint(); readyAnchor(); return; }
     sel = { ti: p.ti, r0: p.r, c0: p.c, r1: p.r, c1: p.c }; drag = { ...p, on: false }; paint();
   }
   function move(e) {
@@ -146,7 +146,14 @@
     if (!drag.on && (p.r !== drag.r || p.c !== drag.c)) { drag.on = true; const ae = document.activeElement; if (ae && box.contains(ae)) ae.blur(); closeCombo(); }
     if (drag.on) { e.preventDefault(); window.getSelection()?.removeAllRanges(); if (sel.r1 !== p.r || sel.c1 !== p.c) { sel.r1 = p.r; sel.c1 = p.c; paint(); } }
   }
-  function up() { drag = null; }
+  // 範囲を選び終えたら、始めのセルを打てる状態にする（中身を選んだ状態。打てば置き換わる・日本語入力もそのまま）。Ctrl+Enter で範囲すべてへ（Excel と同じ）
+  function readyAnchor() {
+    if (!multi()) return;
+    const el = ctlOf(cellAt(sel.ti, sel.r0, sel.c0));
+    if (!el || el.readOnly || el.disabled || el.tagName === "SELECT") return;
+    el.focus({ preventScroll: true }); if (el.select && !["checkbox", "date", "month"].includes(el.type)) el.select();
+  }
+  function up() { const was = drag && drag.on; drag = null; if (was) readyAnchor(); }
   function focusIn(e) {
     const td = e.target.closest("td"); if (!isData(td) || drag) return;
     const p = posOf(td);
@@ -168,6 +175,19 @@
     const ae = document.activeElement, inBox = ae && (box.contains(ae) || ae === document.body);
     if (!inBox) return;
     const kind = ae && ae.tagName, txt = kind === "INPUT" && !["checkbox", "date", "number"].includes(ae.type) || kind === "TEXTAREA";
+    // Excel と同じ：範囲を選んで打ち、Ctrl+Enter で選んだ範囲すべてに同じ値（2026-12-04 ユーザー：職種の列を複数行選んで名前を打って Ctrl+Enter）
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && multi()) {
+      const td0 = cellAt(sel.ti, sel.r0, sel.c0), el0 = ctlOf(td0);
+      const src = ae && box.contains(ae) && ae.closest("td") ? ae : el0;
+      if (src) { e.preventDefault(); e.stopPropagation(); apply([[getVal(src.closest("td"))]], "選んだ範囲に入れました"); }
+      return;
+    }
+    // 範囲を選んだあとに打ち始めたら、始めのセルに打つ（Excel と同じ。前の中身は消して打つ）
+    if (multi() && ae === document.body && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || e.key === "Process")) {
+      const el0 = ctlOf(cellAt(sel.ti, sel.r0, sel.c0));
+      if (el0 && !el0.readOnly && !el0.disabled && (el0.tagName === "TEXTAREA" || el0.tagName === "INPUT" && !["checkbox", "date", "month", "number"].includes(el0.type))) { el0.focus(); if (e.key.length === 1) { e.preventDefault(); el0.value = e.key; } else el0.select(); }
+      return;
+    }
     if (e.key === "Escape" && multi()) { sel.r1 = sel.r0; sel.c1 = sel.c0; paint(); return; }
     if ((e.key === "Delete" || e.key === "Backspace" && ae === document.body) && multi()) { e.preventDefault(); clear(); return; }
     if (e.shiftKey && !e.ctrlKey && !e.altKey && /^Arrow/.test(e.key)) {
@@ -177,7 +197,7 @@
       e.preventDefault(); if (ae && box.contains(ae)) ae.blur();
       const t = tables()[sel.ti], d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
       const r = sel.r1 + d[0], c = sel.c1 + d[1];
-      if (t && r >= 1 && r < t.rows.length && c >= 0 && isData(cellAt(sel.ti, r, c))) { sel.r1 = r; sel.c1 = c; paint(); }
+      if (t && r >= 1 && r < t.rows.length && c >= 0 && isData(cellAt(sel.ti, r, c))) { sel.r1 = r; sel.c1 = c; paint(); readyAnchor(); }
       return;
     }
     if (!e.shiftKey && !e.ctrlKey && !e.altKey && ae && box.contains(ae) && kind === "INPUT" && ae.type !== "checkbox" && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
