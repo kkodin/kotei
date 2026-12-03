@@ -82,7 +82,8 @@ function gridChange(e) {
     if (!/^\S+　\S+$/.test(nm)) { toast(`「${nm}」：姓と名の間に空白を入れてください`, 4000); return; }
     const k = HX.nameKey(nm), dup = S.list.find(x => HX.nameKey(x.名前) === k);
     if (dup && !row._added) { toast(`「${nm}」はもう名簿にいます（${dup.区分 === "外注" ? dup.会社 || "会社未定" : "自社"}）。足しません`, 5000); return; }
-    const base = S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co === "（会社未定）" ? "" : S.co };
+    // 業者を選んでいればその業者。選んでいなければ 区分・会社 の列（会社だけなら外注、どちらも無ければ外注・会社未定）
+    const base = !S.co ? { 区分: row.区分 || (row.会社 ? "外注" : "外注"), 会社: "" } : S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co === "（会社未定）" ? "" : S.co };
     const fields = Object.fromEntries(Object.entries(row).filter(([c, x]) => x && !c.startsWith("_")));
     row._added = true; queue(nm, { ...base, ...fields });
     if (Object.keys(S.newRows).length >= S.blank - 1) S.blank += 10;   // 空き行が少なくなったら足す（次に描くとき）
@@ -121,50 +122,51 @@ function render() {
   if (S.base) $("info").textContent = `${rows.length}人を表示（全部で ${S.list.length}人）。名簿の元：${S.base.作成 || ""} に作ったもの。行を押すと直せます。`;
   else $("info").textContent = `${rows.length}人を表示。` + $("info").textContent;
   const tagsOf = p => (p.追加 ? `<span class="tag add">足した</span>` : "") + (p.直した.filter(c => c !== "外す" && c !== "最後の月").length ? `<span class="tag fix" title="${esc(p.直した.join("・"))}">直した</span>` : "") + (dk.has(HX.nameKey(p.名前)) ? `<span class="tag dif">違い</span>` : "") + (p.外す ? `<span class="tag">外した</span>` : "");
-  $("vtog").hidden = !S.co;
+  // 見せ方（表／カード）はどのタブ・どの業者でも切り替えられる（2026-12-04 ユーザー：セルのように選べない・押すとカードが開く → 表はどこでもセル）
+  $("vtog").hidden = false;
   $("vtog").querySelectorAll("[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
-  $("cards").hidden = !(S.co && S.view === "card"); $("tblwrap").hidden = !!(S.co && S.view === "card");
-  if (S.co && S.view === "card") {
+  const card = S.view === "card", coLabel = S.co === SELFCO ? "自社" : S.co && S.co !== "（会社未定）" ? S.co : "";
+  $("cards").hidden = !card; $("tblwrap").hidden = card;
+  if (card) {
     // カード（2026-12-04 ユーザー：表とカードを切り替え。良いとこ取り）：1人1枚に項目をぜんぶ見せる。押すと直す窓。最後の「＋」で足す
     const it = (l, v, cls) => v ? `<div class="ci${cls ? " " + cls : ""}"><span>${l}</span><b>${v}</b></div>` : "";
     $("cards").innerHTML = rows.map(p => {
       const out = !HX.activeOn(p, now), h = health(p.健康診断受診日);
       return `<div class="card${out ? " out" : ""}" data-more="${esc(HX.nameKey(p.名前))}" tabindex="0" role="button" title="押すと直す">
         <div class="ch"><b>${esc(p.名前)}</b>${tagsOf(p)}<span class="kana">${esc(p.ふりがな || "")}</span></div>
+        ${S.co ? "" : it("区分・会社", esc(p.区分 === "外注" ? p.会社 || "会社未定" : p.区分 || ""))}
         ${it("職種", esc(p.職種 || ""))}${it("生年月日", p.生年月日 ? esc(p.生年月日) + `（${age(p.生年月日)}）` : "")}${it("経験年数", p.経験年数 ? esc(p.経験年数) + "年" : "")}
         ${it("免許", br(p.免許))}${it("技能講習", br(p.技能講習))}${it("特別安全教育", br(p.特別安全教育))}
         ${it("健康診断", p.健康診断受診日 ? esc(p.健康診断受診日) + `（${h}）` : "未入力", h === "1年以内" ? "" : "ng")}${it("最後の月", esc(p.最後の月 || ""))}
       </div>`;
-    }).join("") + `<button type="button" class="card add" id="cardAdd">＋ ${esc(S.co === SELFCO ? "自社" : S.co === "（会社未定）" ? "" : S.co)} に作業員を足す（カードで）</button>`;
+    }).join("") + `<button type="button" class="card add" id="cardAdd">＋ ${coLabel ? esc(coLabel) + " に作業員を足す" : "人を足す"}（カードで）</button>`;
     $("info").textContent = `${rows.length}人。カードを押すと直せます。キーボードでまとめて打つ・Excel から貼り付けるときは「表」に切り替えてください。`;
     return;
   }
-  if (S.co) {
-    // 業者を選んだとき：その業者の作業員名簿を「セルの表」で（2026-12-04 ユーザー：カードの内容が1行に並ぶ表。Excel の範囲から貼り付け・逆に Excel へも）
-    // 1行＝1人、列＝カードの項目。直すとその場で共有の名簿へ（まとめて1回で書く）。下の空き行に名前を入れる・貼り付けると、この業者の人として足す
-    $("tbl").classList.add("ed", "grid");
-    $("tbl").tHead.innerHTML = `<tr>${GC.map(c => `<th>${esc(c[1])}</th>`).join("")}<th></th></tr>`;
-    const cell = (p, c, attr) => {
-      const v = p ? p[c[0]] ?? "" : "";
-      if (p && c[0] === "名前") return `<td class="nm"><input value="${esc(v)}" readonly title="名前を変えるときは「詳しく」から" ${attr}>${tagsOf(p)}</td>`;
-      const h = c[0] === "健康診断受診日" && p ? health(v) : "", ng = h && h !== "1年以内" || (c[0] === "健康診断受診日" && p && !v);
-      return `<td><input type="${c[2]}" value="${esc(v)}" ${attr} data-f="${c[0]}"${c[2] === "number" ? ' min="0" step="0.1"' : ""}${ng ? ' class="ng" title="' + (h || "未入力") + '"' : h ? ` title="${h}"` : ""} autocomplete="off"></td>`;
-    };
-    S.blank = Math.max(S.blank || 10, 5);
-    $("tbl").tBodies[0].innerHTML = rows.map(p => {
-      const out = !HX.activeOn(p, now), k = esc(HX.nameKey(p.名前));
-      return `<tr data-k="${k}" class="${out ? "out" : ""}">${GC.map(c => cell(p, c, `data-k="${k}"`)).join("")}<td class="btn"><button type="button" class="sub" data-more="${k}">詳しく</button></td></tr>`;
-    }).join("") + Array.from({ length: S.blank }, (_, i) => `<tr class="newrow">${GC.map(c => `<td><input type="${c[2]}" data-new="${i}" data-f="${c[0]}" value="${esc((S.newRows[i] || {})[c[0]] || "")}"${c[0] === "名前" ? ' placeholder="ここに名前（貼り付けも）"' : ""} autocomplete="off"></td>`).join("")}<td class="btn"></td></tr>`).join("");
-    $("info").textContent = `${rows.length}人。セルを直すとその場で共有の名簿に入ります。Excel の範囲を貼り付けられます（Ctrl+V・右クリック）。下の空き行に名前を入れる・貼り付けると、この業者の作業員として足します。`;
-    if (window.TableSel) TableSel.refresh($("tblwrap"));
-    return;
-  }
-  $("tbl").classList.remove("ed", "grid");
-  $("tbl").tHead.innerHTML = `<tr><th>名前</th><th>ふりがな</th><th>区分</th><th>会社</th><th>職種</th><th>最後の月</th><th>元</th></tr>`;
+  // 表（セル）：1行＝1人、列＝カードの項目。直すとその場で共有の名簿へ（まとめて1回で書く）。Excel の範囲を貼り付け・逆に Excel へも。
+  // 下の空き行に名前を入れる・貼り付けると足す（業者を選んでいればその業者、選んでいなければ 区分・会社 の列のとおり）
+  const cols = S.co ? GC : [GC[0], GC[1], ["区分", "区分", "select"], ["会社", "会社", "text"], ...GC.slice(2)];
+  $("tbl").classList.add("ed", "grid");
+  $("tbl").tHead.innerHTML = `<tr>${cols.map(c => `<th>${esc(c[1])}</th>`).join("")}<th></th></tr>`;
+  const ctl = (c, v, attr, cls) => c[2] === "select"
+    ? `<select ${attr} data-f="${c[0]}">${["", "社員", "従業員", "外注"].map(o => `<option${o === v ? " selected" : ""}>${o}</option>`).join("")}</select>`
+    : `<input type="${c[2]}" value="${esc(v)}" ${attr} data-f="${c[0]}"${c[2] === "number" ? ' min="0" step="0.1"' : ""}${c[0] === "会社" ? ' list="coList"' : ""}${cls || ""} autocomplete="off">`;
+  const cell = (p, c, attr) => {
+    const v = p[c[0]] ?? "";
+    if (c[0] === "名前") return `<td class="nm"><input value="${esc(v)}" readonly title="名前を変えるときは「詳しく」から" ${attr}>${tagsOf(p)}</td>`;
+    const h = c[0] === "健康診断受診日" ? health(v) : "", ng = c[0] === "健康診断受診日" && (!v || h !== "1年以内");
+    return `<td>${ctl(c, v, attr, ng ? ` class="ng" title="${h || "未入力"}"` : h ? ` title="${h}"` : "")}</td>`;
+  };
+  S.blank = Math.max(S.blank || 10, 5);
   $("tbl").tBodies[0].innerHTML = rows.map(p => {
-    const out = !HX.activeOn(p, now);
-    return `<tr data-k="${esc(HX.nameKey(p.名前))}" class="${out ? "out" : ""}"><td>${esc(p.名前)}${tagsOf(p)}</td><td>${esc(p.ふりがな)}</td><td>${esc(p.区分)}</td><td>${esc(p.会社)}</td><td>${esc(p.職種)}</td><td class="last">${esc(p.最後の月 || "")}</td><td>${esc((p.元 || []).join("・"))}</td></tr>`;
-  }).join("") || `<tr><td colspan="7">当てはまる人はいません</td></tr>`;
+    const out = !HX.activeOn(p, now), k = esc(HX.nameKey(p.名前));
+    return `<tr data-k="${k}" class="${out ? "out" : ""}">${cols.map(c => cell(p, c, `data-k="${k}"`)).join("")}<td class="btn"><button type="button" class="sub" data-more="${k}">詳しく</button></td></tr>`;
+  }).join("") + Array.from({ length: S.blank }, (_, i) => `<tr class="newrow">${cols.map(c => `<td>${c[0] === "名前"
+    ? `<input type="text" data-new="${i}" data-f="名前" value="${esc((S.newRows[i] || {}).名前 || "")}" placeholder="ここに名前（貼り付けも）" autocomplete="off">`
+    : ctl(c, (S.newRows[i] || {})[c[0]] || "", `data-new="${i}"`)}</td>`).join("")}<td class="btn"></td></tr>`).join("") +
+    `<datalist id="coList">${(S.gai || []).map(c => `<option value="${esc(c)}">`).join("")}</datalist>`;
+  $("info").textContent = `${rows.length}人。セルを直すとその場で共有の名簿に入ります。Excel の範囲を貼り付けられます（Ctrl+V・右クリック）。下の空き行に名前を入れる・貼り付けると、${coLabel ? coLabel + " の作業員として" : "区分・会社の列のとおりに"}足します。`;
+  if (window.TableSel) TableSel.refresh($("tblwrap"));
 }
 
 /* ---------- 直す・足す ---------- */
@@ -184,7 +186,7 @@ function edit(k, preset) {
     <label>名前（姓と名の間は全角の空白）<input name="名前" value="${esc(v.名前)}" ${isNew ? "required" : ""} placeholder="例：山田　太郎"></label>
     <div class="row"><label>ふりがな<input name="ふりがな" value="${esc(v.ふりがな)}"></label>
       <label>区分<select name="区分">${opt(["社員", "従業員", "外注"], v.区分)}</select></label></div>
-    <div class="row"><label>会社（外注のとき）<input name="会社" value="${esc(v.会社)}" list="coList" autocomplete="off"><datalist id="coList">${(S.gai || []).map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
+    <div class="row"><label>会社（外注のとき）<input name="会社" value="${esc(v.会社)}" list="coListD" autocomplete="off"><datalist id="coListD">${(S.gai || []).map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
       <label>職種<input name="職種" value="${esc(v.職種)}"></label></div>
     <details class="more"${HX.PEOPLE_MORE.some(c => v[c]) ? " open" : ""}><summary>作業員名簿（施工体制台帳）の項目</summary>
       <div class="row"><label>会社のふりがな<input name="会社ふりがな" value="${esc(v.会社ふりがな || "")}"></label>

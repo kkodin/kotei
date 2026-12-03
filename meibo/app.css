@@ -114,3 +114,5 @@ dialog#dlg { position: fixed; max-height: calc(100vh - 32px); overflow: hidden; 
 #dlgBody .dhead button { padding: 4px 10px; font-size: 13px; cursor: pointer; }
 #dlgBody .dhead button.pri { background: #fff; color: var(--pri); border-color: #fff; font-weight: bold; }
 #dlgBody .dbody { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 14px 18px 18px; display: grid; gap: 10px; align-content: start; }
+#tbl.grid select { width: 100%; min-width: 80px; border: none; background: transparent; padding: 6px 4px; font: inherit; font-size: 14px; color: var(--fg); }
+#tbl.grid select:focus { outline: 2px solid #2e6b4f; outline-offset: -2px; background: #fff; }
