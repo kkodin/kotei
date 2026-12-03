@@ -540,3 +540,22 @@ input[type=date],input[type=month],input[type=time],input[type=datetime-local],i
 .worker-table td input,.worker-table td textarea{min-width:100px;font:inherit;width:100%;box-sizing:border-box}
 .worker-table td .note{display:block}
 @media(max-width:540px){.worker-fields{grid-template-columns:1fr}#dWorker .dhead button{font-size:12px;padding:5px}#dWorker .dbody{max-height:65vh}}
+
+/* 現場・名簿のタブ（2026-12-04 ユーザー：表ごとに分ける） */
+.mtabs { position: sticky; top: -10px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: -10px -14px 8px; padding: 8px 14px 6px; background: #f3f6f9; border-bottom: 2px solid var(--head); }
+.mtabs button { background: #fff; color: var(--head); border: 1px solid #b8c6d6; border-radius: 6px 6px 0 0; padding: 4px 10px; font-size: 13px; }
+.mtabs button.on { background: var(--head); color: #fff; font-weight: bold; border-color: var(--head); }
+.mtabs .mtl { font-size: 11px; color: #667; margin: 0 4px 0 2px; }
+.mtabs .mts { width: 14px; }
+.mpane > .sh:first-child { margin-top: 4px; }
+/* 名前一覧の業者ごとのタブ */
+.ctabs { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 4px; border-bottom: 2px solid #8aa; }
+.ctabs button { background: #eef3f8; color: #234; border: 1px solid #b8c6d6; border-bottom: none; border-radius: 6px 6px 0 0; padding: 4px 10px; font-size: 13px; }
+.ctabs button.on { background: #2e6b4f; color: #fff; font-weight: bold; border-color: #2e6b4f; }
+.ctabs .n { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 8px; background: rgba(0,0,0,.08); font-size: 11px; }
+.ctabs button.on .n { background: rgba(255,255,255,.25); }
+/* Excel のようにセルを選ぶ */
+table.ed td.tsel { background: #d6e6fb !important; }
+table.ed td.tsel input, table.ed td.tsel select, table.ed td.tsel textarea { background: transparent !important; }
+.tsel-multi table.ed td.tsel-a { outline: 2px solid #1f6fd1; outline-offset: -2px; }
+.tsel-multi table.ed td.tsel { user-select: none; }

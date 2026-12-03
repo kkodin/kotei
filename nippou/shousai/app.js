@@ -2648,15 +2648,22 @@ $("bSumPdf").onclick = () => { if (!site()) return; printDays([], [$("sumFrom").
 /* ================= 現場・名簿 ================= */
 function renderMaster() {
   const s = site(), g = gen();
-  const h = [];
+  // 2026-12-04 ユーザー：表が縦にたくさん並ぶので、表ごとにタブで分ける。タブは端末ごとに覚える（UI.mTab）
+  const SEC = [];
+  let h = [];
+  const cut = (k, t, needSite) => { SEC.push({ k, t, needSite, html: h.join("") }); h = []; };
   h.push(`<h3 class="sh">マスタ（ほかのアプリと同じ所から読む）</h3><div class="mbox"><p class="note">
     現場・元請：現場一覧（NAS の受注台帳・注文書台帳・工事部会資料から毎朝作るもの）${MS.現場.length} 件 ／ 作業員名：配置表の名簿 社員 ${MS.社員.length}・従業員 ${MS.従業員.length}・外注業者 ${MS.外注業者.length} ／ 使用機材：自社機械 ${MS.機械.length}<br>
     ${MS.読んだ ? "読んだ時刻 " + esc(MS.読んだ) + (MS.元 ? "（" + esc(MS.元) + "）" : "") : "まだ読んでいません。上の「サインイン」で会社の Microsoft アカウントに入ると読みます。"}<br>
     サインインしていると開いたとき・30分ごとに読み直します。読めないときは前に読んだ控えで動きます。名簿に無い人・機械は日報に打てば、この現場の分として覚えます。</p>
     <button class="sub" id="mReload"${msalApp && msalApp.getActiveAccount() ? "" : " disabled"}>マスタを読み直す</button></div>`);
+  h.push(`<h3 class="sh">データ</h3><div class="mbox"><p class="note">日報はこのブラウザの中に保存しています（ほかのパソコン・iPad とは自動で共有しません）。<br>上の「保存」でこの現場をファイル（.json）に出し、ほかの端末で「取込」すると移せます。「取込」は元の作業日報の Excel（.xlsx）も読めます。</p>
+    <button class="sub" id="mSaveAll">全部の現場を保存（.json）</button></div>`);
+  cut("master", "マスタ・データ");
   h.push(`<h3 class="sh">元請業者</h3><div class="mrow"><div class="mbox"><table class="ed"><tr><th>元請業者名</th><th>現場数</th><th></th></tr>`);
   for (const x of DB.元請) h.push(`<tr class="${x.id === UI.gen ? "on" : ""}"><td><input data-gen="${x.id}" value="${esc(x.名前)}" style="width:240px"></td><td class="r">${DB.現場.filter(y => y.元請id === x.id).length}</td><td class="btn"><button class="sub small" data-pickgen="${x.id}">選ぶ</button> <button class="sub small danger" data-delgen="${x.id}">消す</button></td></tr>`);
   h.push(`</table><div class="btns"><button id="mAddGen">＋ 元請業者を追加</button></div></div></div>`);
+  cut("gen", "元請業者");
   if (g) {
     // 2026-10-31 ユーザー：現場の工期を決める・完了したらチェック。正式名称は日報・Excel に出る名前、社内名称は選ぶときの名前
     h.push(`<h3 class="sh">${esc(genName(g))} の現場</h3><div class="mrow"><div class="mbox"><table class="ed sites"><tr><th>現場コード</th><th>現場名称（社内）</th><th>現場名称（正式・日報に出る名前）</th><th title="常用＝請負とは別に使ったものを請求する／請負＝請負の範囲（常用の計算に入れない）。日報の上で日ごとに変えられます。ここで変えると、区分を決めていない日がこの区分になります">区分</th><th>工期 始まり</th><th>工期 終わり</th><th>担当者</th><th>完了</th><th>日報の日数</th><th></th></tr>`);
@@ -2665,7 +2672,8 @@ function renderMaster() {
       `<td><input type="date" data-sid="${x.id}" data-sx="工期開始" value="${esc(x.工期開始 || "")}"></td><td><input type="date" data-sid="${x.id}" data-sx="工期終了" value="${esc(x.工期終了 || "")}"></td><td><input data-sid="${x.id}" data-sx="現場担当者" value="${esc(x.現場担当者 || "")}" style="width:100px"></td>` +
       `<td class="c"><input type="checkbox" data-sid="${x.id}" data-sx="完了"${x.完了 ? " checked" : ""} title="工事が終わったらチェック（現場を選ぶ一覧の後ろに回します）"></td><td class="r">${Object.keys(x.日).length}</td><td class="btn"><button class="sub small" data-picksite="${x.id}">選ぶ</button> <button class="sub small danger" data-delsite="${x.id}">消す</button></td></tr>`);
     h.push(`</table><div class="btns"><button id="mAddSite">＋ 現場を追加</button></div></div></div>`);
-  }
+  } else h.push(`<p class="note">先に「元請業者」のタブで元請を選んでください。</p>`);
+  cut("sites", "現場一覧");
   if (s) {
     h.push(`<h3 class="sh">${esc(s.名前)} の決まり</h3><div class="mrow"><div class="mbox"><table class="ed">
       <tr><th>定時の始業</th><td><input data-sf="始業" value="${esc(s.始業)}" inputmode="numeric"></td></tr>
@@ -2675,9 +2683,11 @@ function renderMaster() {
       <tr><th>夜の定時の終業</th><td><input data-sf="夜終業" value="${esc(s.夜終業)}" inputmode="numeric"></td></tr>
       <tr><th>締め日</th><td><input data-sf="締め日" value="${esc(s.締め日)}" inputmode="numeric" title="20 → 21日〜翌月20日。0 か 31 → 月末締め"></td></tr>
       <tr><th>累計の数え方</th><td><select data-sf="累計"><option${s.累計 === "期間" ? " selected" : ""}>期間</option><option${s.累計 === "全体" ? " selected" : ""}>全体</option></select></td></tr>
-      </table><p class="note">勤務：昼＝昼の現場、夜＝夜の現場、昼夜＝作業員の行の「昼夜」で昼・夜を分ける（名前を入れると昼。夜勤の人は「夜」）。夜の定時は日をまたいでよい（21:00〜5:00）。<br>残業時間＝その人の昼夜の定時の終業より遅い分＋始業より早い分（早出）。作業員の終業時間を入れると自動。<br>累計：期間＝締め期間の中で足す／全体＝この現場のはじめから足す。</p></div>`);
-    h.push(rosterHTML(s));
-    h.push(`<div class="mbox"><h4>使用機材</h4><table class="ed"><tr><th>使用機材</th><th>規格・形式</th><th>所有者</th><th></th></tr>`);
+      </table><p class="note">勤務：昼＝昼の現場、夜＝夜の現場、昼夜＝作業員の行の「昼夜」で昼・夜を分ける（名前を入れると昼。夜勤の人は「夜」）。夜の定時は日をまたいでよい（21:00〜5:00）。<br>残業時間＝その人の昼夜の定時の終業より遅い分＋始業より早い分（早出）。作業員の終業時間を入れると自動。<br>累計：期間＝締め期間の中で足す／全体＝この現場のはじめから足す。</p></div></div>`);
+    cut("rule", "現場の決まり", true);
+    h.push(`<h3 class="sh">名前一覧（${esc(siteLabel(s))}）</h3>` + rosterHTML(s));
+    cut("roster", "名前一覧", true);
+    h.push(`<h3 class="sh">使用機材（${esc(siteLabel(s))}）</h3><div class="mrow"><div class="mbox"><h4>使用機材</h4><table class="ed"><tr><th>使用機材</th><th>規格・形式</th><th>所有者</th><th></th></tr>`);
     const os = owners(s), nAbbr = Object.values(s.日).reduce((a, d) => a + d.下.filter(r => r && r[5] && splitOwner(r[5]).所有者).length, 0) + s.機材.filter(m => splitOwner(m.名前).所有者).length;
     s.機材.forEach((m, i) => h.push(`<tr class="${m.所有者 ? "" : "nocomp"}"><td><input data-mn="${i}" value="${esc(m.名前)}"></td><td><input data-mk="${i}" value="${esc(m.規格)}"></td>` +
       `<td><select data-mo="${i}"><option value="">（未定）</option>${os.map(o => `<option${o === m.所有者 ? " selected" : ""}>${esc(o)}</option>`).join("")}${m.所有者 && !os.includes(m.所有者) ? `<option selected>${esc(m.所有者)}</option>` : ""}<option value="__new">＋ 新しい所有者…</option></select></td>` +
@@ -2685,10 +2695,12 @@ function renderMaster() {
     h.push(`<tr><td><input id="mNewM" placeholder="機材を足す"></td><td><input id="mNewMk" placeholder="規格"></td><td></td><td class="btn"><button class="small" id="mAddM">追加</button></td></tr></table>
       <p class="note">所有者＝リース会社・自社・外注業者。機材名の頭の（ハ）（真）などは所有者に置き換えます（（ハ）＝${esc(SELF)}、ほかは頭の字で始まる会社・外注業者）。</p>
       <div class="btns"><button class="sub small" id="mKzFix"${nAbbr ? "" : " disabled"}>（ハ）（真）を所有者に移す${nAbbr ? `（${nAbbr}か所）` : ""}</button><button class="sub small" id="mKzApply">所有者を日報に入れる</button></div></div></div>`);
+    cut("kizai", "使用機材", true);
+    h.push(siteKouHTML(s)); cut("skou", "この現場の工種", true);
+    for (const K of PK) { h.push(priceHTML(s, K)); cut("price_" + K, "単価（" + K + "）", true); }
   }
-  if (s) h.push(siteKouHTML(s));
-  if (s) h.push(priceHTML(s));
   if (s) h.push(`<h3 class="sh">揺らぎを見つけてそろえる（${esc(siteLabel(s))}）</h3><div class="mbox"><p class="note">作業員名・工種・使用機材・規格・材料名で、同じものらしいのに書き方がちがうもの（全角半角・空白・1字ちがい など）を探します。そろえる書き方を選ぶと、この現場の日報をまとめて直します。</p><button class="sub" id="mYure">揺らぎを探す</button><div id="yureList"></div></div>`);
+  if (s) cut("yure", "揺らぎ", true);
   h.push(`<h3 class="sh">工種（職種）・天気の一覧（全部の現場で共通）</h3><div class="mrow"><div class="mbox"><h4>工種（職種）と1日あたりの単価</h4>
     <table class="ed shoku"><tr><th></th><th>工種（職種）</th><th>昼（円/日）</th><th>夜（円/日）</th><th>残業（円/時間）</th><th></th></tr>` +
     DB.職種.map((k, i) => { const p = DB.職種単価[k] || {}; return `<tr><td class="btn"><button class="sub small" data-kup="${i}" title="上へ"${i ? "" : " disabled"}>↑</button><button class="sub small" data-kdn="${i}" title="下へ"${i < DB.職種.length - 1 ? "" : " disabled"}>↓</button></td><td><input data-kn="${i}" value="${esc(k)}" autocomplete="off"></td>` +
@@ -2696,16 +2708,28 @@ function renderMaster() {
       `<td class="btn"><button class="sub small" data-kper="${i}" title="何月何日〜何月何日はこの単価、を入れる">期間ごと${(p.期間 || []).length ? "（" + p.期間.length + "）" : ""}</button> <button class="sub small danger" data-kdel="${i}">消す</button></td></tr>`; }).join("") +
     `<tr><td></td><td><input id="mNewK" placeholder="工種を足す" autocomplete="off"></td><td><input class="r" id="mNewK昼" inputmode="decimal" autocomplete="off"></td><td><input class="r" id="mNewK夜" inputmode="decimal" autocomplete="off"></td><td><input class="r" id="mNewK残業" inputmode="decimal" autocomplete="off"></td><td class="btn"><button class="small" id="mAddK">追加</button></td></tr></table>
     <p class="note">この順で集計に並びます。表の単価は いつもの単価、「期間ごと」で 何月何日〜何月何日の単価 を入れると、その期間はそちらを使います。単価は集計の金額に使います（現場の「単価マスタ」に同じ工種の行があれば、そちらが先）。<br>夜が空なら昼の単価。全部の PC・iPad で共通です（サインインしていると共有されます）。</p>
-    <div class="btns"><button class="sub small" id="mKFromDays">日報に出てくる工種を足す</button></div></div>
+    <div class="btns"><button class="sub small" id="mKFromDays">日報に出てくる工種を足す</button></div></div></div>`);
+  cut("kou", "工種と単価（共通）");
+  h.push(`<h3 class="sh">天気・会社の一覧（全部の現場で共通）</h3><div class="mrow">
     <div class="mbox"><h4>天気</h4><textarea id="mWx" rows="6" cols="16">${esc(DB.天気.join("\n"))}</textarea></div>
     <div class="mbox"><h4>会社・所有者の一覧</h4><textarea id="mCo" rows="6" cols="22">${esc((DB.会社一覧 || []).join("\n"))}</textarea><p class="note">1行に1つ。日報の会社・所有者の選択肢に出ます<br>（自社・配置表の外注業者・リース会社はいつも出ます）。</p></div></div>`);
-  h.push(`<h3 class="sh">データ</h3><div class="mbox"><p class="note">日報はこのブラウザの中に保存しています（ほかのパソコン・iPad とは自動で共有しません）。<br>上の「保存」でこの現場をファイル（.json）に出し、ほかの端末で「取込」すると移せます。「取込」は元の作業日報の Excel（.xlsx）も読めます。</p>
-    <button class="sub" id="mSaveAll">全部の現場を保存（.json）</button></div>`);
-  $("masterBody").innerHTML = h.join("");
+  cut("wx", "天気・会社");
+  // 並び：この現場のもの → 共通のもの
+  const order = ["roster", "kizai", "skou", "price_労務", "price_機械", "price_材料", "price_通勤費", "rule", "yure", "sites", "gen", "kou", "wx", "master"];
+  SEC.sort((p, q) => order.indexOf(p.k) - order.indexOf(q.k));
+  const cur = SEC.find(x => x.k === UI.mTab) || SEC[0];
+  const tab = x => `<button type="button" class="${x === cur ? "on" : ""}" data-mtab="${x.k}">${esc(x.t)}</button>`;
+  const mine = SEC.filter(x => x.needSite), all = SEC.filter(x => !x.needSite);
+  $("masterBody").innerHTML = `<nav class="mtabs">${mine.length ? `<span class="mtl">${esc(siteLabel(s))}</span>${mine.map(tab).join("")}<span class="mts"></span>` : ""}<span class="mtl">共通</span>${all.map(tab).join("")}</nav><div class="mpane">${cur.html}</div>`;
+  if (window.TableSel) TableSel.refresh($("masterBody"));
 }
+$("masterBody").addEventListener("click", e => {
+  const b = e.target.closest("[data-mtab]"); if (!b) return;
+  UI.mTab = b.dataset.mtab; saveUI(); renderMaster(); $("masterBody").scrollTop = 0;
+});
 $("masterBody").addEventListener("change", e => {
   const t = e.target, s = site(), dsx = t.dataset;
-  if (t.id === "mRfC" || t.id === "mRfK") { UI.rFilt = { ...(UI.rFilt || {}), [t.id === "mRfC" ? "会社" : "工種"]: t.value }; saveUI(); renderMaster(); return; }
+  if (t.id === "mRfK") { UI.rFilt = { ...(UI.rFilt || {}), 工種: t.value }; saveUI(); renderMaster(); return; }
   if (dsx.sx) {
     const x = DB.現場.find(y => y.id === dsx.sid); if (!x) return;
     if (x.id === UI.site && !canEdit()) { renderMaster(); return; }
@@ -2850,6 +2874,7 @@ $("masterBody").addEventListener("click", e => {
   if (dsx.rsort) { const o = UI.rSort || {}; UI.rSort = { k: dsx.rsort, d: o.k === dsx.rsort ? -(o.d || 1) : 1 }; saveUI(); renderMaster(); return; }
   if (t.id === "mRsClr") { UI.rSort = null; saveUI(); renderMaster(); return; }
   if (t.id === "mRfClr") { UI.rFilt = null; saveUI(); renderMaster(); return; }
+  if (dsx.rcomp != null) { UI.rFilt = { ...(UI.rFilt || {}), 会社: dsx.rcomp }; saveUI(); renderMaster(); return; }
   if ((dsx.delw != null || dsx.delm != null || t.id === "mAddW" || t.id === "mAddM" || dsx.delsite === UI.site) && !canEdit()) return;
   if (dsx.pickgen) { UI.gen = dsx.pickgen; UI.site = null; renderAll(); return; }
   if (dsx.picksite) { UI.site = dsx.picksite; renderAll(); askForm(); return; }
@@ -2857,7 +2882,7 @@ $("masterBody").addEventListener("click", e => {
   if (dsx.delsite) { const x = DB.現場.find(y => y.id === dsx.delsite); if (!confirm(`「${x.名前}」と日報 ${Object.keys(x.日).length} 日分を消しますか？\n共有している日報（OneDrive）も消えます（OneDrive のごみ箱から戻せます）。\n（消す前に「保存」でファイルに出しておくと安心です）`)) return; DB.現場 = DB.現場.filter(y => y.id !== dsx.delsite); removeShared(x.id); save(); renderAll(); return; }
   if (dsx.delw != null) { s.作業員.splice(+dsx.delw, 1); s.設定更新 = now(); save(); renderMaster(); return; }
   if (dsx.delm != null) { s.機材.splice(+dsx.delm, 1); s.設定更新 = now(); save(); renderMaster(); return; }
-  if (t.id === "mAddW") { addWorkerDlg(s, {}); return; }
+  if (t.id === "mAddW") { const c = (UI.rFilt || {}).会社; addWorkerDlg(s, c && c !== "（未定）" ? { 会社: c } : {}); return; }
   if (t.id === "mAddM") { const n = $("mNewM").value.trim(); if (!n) return; s.機材.push({ 名前: splitOwner(n).名前, 規格: $("mNewMk").value.trim(), 所有者: splitOwner(n).所有者 }); s.設定更新 = now(); save(); renderMaster(); $("mNewM").focus(); return; }
   if (t.id === "mReload") { loadMasters(false); return; }
   if (t.id === "mYure") { findYure(); return; }
@@ -3014,17 +3039,21 @@ function rosterHTML(s) {
   const fOpt = (vals, cur) => `<option value="">（すべて）</option>` + vals.map(v => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("");
   const fComp = [...new Set(all.map(p => p.w.会社 || "（未定）"))].sort((a, b) => a.localeCompare(b, "ja")), fKou = [...new Set(all.map(p => p.w.職種 || "（なし）"))].sort((a, b) => a.localeCompare(b, "ja"));
   const nNo = s.作業員.filter(w => !w.会社).length;
+  // 2026-12-04 ユーザー：作業員の表を業者（自社も含む）ごとのタブに分ける。のちに施工体制台帳の作業員名簿（業者ごと）にも使う
+  const cTabs = [["", "すべて", all.length], ...fComp.filter(c => c !== "（未定）" && c !== SELF).map(c => [c, c, all.filter(p => p.w.会社 === c).length]), ...(nNo ? [["（未定）", "会社未定", nNo]] : [])];
+  cTabs.splice(1, 0, [SELF, SELF + "（自社）", all.filter(p => p.w.会社 === SELF).length]);
   const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8)}` : "";
   return `<div class="mbox"><h4>名前一覧・会社の振り分け（${s.作業員.length}名${nNo ? `・<span class="ng">会社未定 ${nNo}名</span>` : ""}）</h4>
     <p class="note">日報に出てくる名前の一覧です。会社を選ぶと、次からその人は日報でその会社で入ります。<br>「日報に入れる」で、これまでの日報の会社の欄もこの一覧のとおりにします。</p>
     <div class="btns"><button class="sub small" id="mCompHint">名簿でおすすめを入れる</button><button class="sub small" id="mCompApply">会社を日報に入れる</button><button class="sub small" id="mCompCsvOut">一覧を CSV で出す</button><button class="sub small" id="mCompCsvIn">CSV（名前,会社）を読む</button><input type="file" id="mCompFile" accept=".csv,text/csv" hidden></div>
-    <div class="btns rfilt"><span class="note">絞り込み：</span><label>会社 <select id="mRfC">${fOpt(fComp, RF.会社)}</select></label><label>工種 <select id="mRfK">${fOpt(fKou, RF.工種)}</select></label>${RF.会社 || RF.工種 ? `<span class="note">${rows.length}名 / ${all.length}名</span><button class="sub small" id="mRfClr">絞り込みをやめる</button>` : ""}${RS.k ? `<button class="sub small" id="mRsClr">並べ替えを元に戻す</button>` : ""}</div>
+    <nav class="ctabs" aria-label="業者ごと">${cTabs.map(([v, t, n]) => `<button type="button" class="${(RF.会社 || "") === v ? "on" : ""}" data-rcomp="${esc(v)}">${esc(t)}<span class="n">${n}</span></button>`).join("")}</nav>
+    <div class="btns rfilt"><span class="note">絞り込み：</span><label>工種 <select id="mRfK">${fOpt(fKou, RF.工種)}</select></label>${RF.会社 || RF.工種 ? `<span class="note">${rows.length}名 / ${all.length}名</span><button class="sub small" id="mRfClr">絞り込みをやめる</button>` : ""}${RS.k ? `<button class="sub small" id="mRsClr">並べ替えを元に戻す</button>` : ""}</div>
     <div class="worker-table"><table class="ed roster"><tr>${th("名前", "作業員名")}${th("会社", "会社")}${th("工種", "工種（職種）")}${WORKER_FIELDS.filter(([k]) => !["会社", "名前", "職種"].includes(k)).map(([,l]) => `<th>${esc(l.replace(/（.*$/, ""))}</th>`).join("")}${th("日数", "日報の日数")}${th("来た日", "来ていた日")}<th></th></tr>` +
     rows.map(({ w, i, x }) => `<tr class="${w.会社 ? "" : "nocomp"}"><td><input data-wn="${i}" value="${esc(w.名前)}"></td>` +
       `<td><select data-wc="${i}"><option value="">（未定）</option>${cs.map(c => `<option${c === w.会社 ? " selected" : ""}>${esc(c)}</option>`).join("")}${w.会社 && !cs.includes(w.会社) ? `<option selected>${esc(w.会社)}</option>` : ""}<option value="__new">＋ 新しい会社…</option></select>${hint(w) ? `<span class="note"> 名簿では ${esc(hint(w))}</span>` : ""}</td>` +
       `<td><input data-wk="${i}" value="${esc(w.職種 || "")}" list="dlShoku" autocomplete="off"></td>${WORKER_FIELDS.filter(([k]) => !["会社", "名前", "職種"].includes(k)).map(([k,,type]) => `<td>${type === "textarea" ? `<textarea data-wfield="${k}" data-wi="${i}" rows="2" aria-label="${esc(w.名前)} ${k}">${esc(w[k] || "")}</textarea>` : `<input data-wfield="${k}" data-wi="${i}" aria-label="${esc(w.名前)} ${k}" type="${type}" value="${esc(w[k] ?? "")}" ${type === "date" ? `max="${ymd(new Date())}"` : ""} ${type === "number" ? 'min="0" step="0.1"' : ""}>`}${k === "健康診断受診日" ? `<span class="note ${workerHealth(w[k]) === "1年を超えています" ? "ng" : ""}">${esc(workerHealth(w[k]))}</span>` : ""}</td>`).join("")}<td class="r">${x ? x.n + "日" : ""}</td><td class="note">${x ? md(x.a) + "〜" + md(x.b) : ""}</td>` +
       `<td class="btn"><button class="sub small danger" data-delw="${i}">消す</button></td></tr>`).join("") +
-    `</table></div><div class="btns"><button class="small" id="mAddW">＋ 名前を足す（1人分のカード）</button></div>
+    `</table></div><div class="btns"><button class="small" id="mAddW">＋ 名前を足す（1人分のカード${RF.会社 && RF.会社 !== "（未定）" ? "・" + esc(RF.会社) : ""}）</button></div>
     <datalist id="dlShoku">${DB.職種.map(k => `<option value="${esc(k)}">`).join("")}</datalist></div>`;
 }
 // 名前一覧に足す（2026-10-31 ユーザー：追加はフォームで 名前・会社・工種。足した人は一覧の一番下）
@@ -3192,11 +3221,11 @@ function siteKouHTML(s) {
     (out.length ? `<p class="note ng">一覧に無い工種が日報にあります：${out.map(k => `<button class="sub small" data-skadd="${esc(k)}" title="この現場の一覧に足す">${esc(k)}（${used.get(k)}）を足す</button>`).join(" ")}</p>` : "") +
     `<div class="btns">${set ? `<button class="sub small" id="mSkAll">決めるのをやめる（共通の一覧に戻す）</button>` : `<button class="sub small" id="mSkInit">この現場の工種を決める（日報で使っている工種から）</button>`}</div></div>`;
 }
-function priceHTML(s) {
+function priceHTML(s, only) {
   const P = s.単価 || [];
-  const h = [`<h3 class="sh">単価マスタ（${esc(siteLabel(s))}）</h3><div class="mbox">${priceNotice(s)}<p class="note">集計の金額に使う単価です（この現場だけ。共有されます）。表ごとに分けています。規格・所有者が空の行は、どの規格・所有者にも使います。<br>単価が期間で変わるときは、同じ項目の行を足して「開始」「終了」に期間を入れます（空ならその側は限りなし）。</p>
+  const h = [`<h3 class="sh">単価マスタ${only ? "：" + esc(only) : ""}（${esc(siteLabel(s))}）</h3><div class="mbox">${priceNotice(s)}<p class="note">集計の金額に使う単価です（この現場だけ。共有されます）。表ごとに分けています。規格・所有者が空の行は、どの規格・所有者にも使います。<br>単価が期間で変わるときは、同じ項目の行を足して「開始」「終了」に期間を入れます（空ならその側は限りなし）。</p>
     <div class="btns"><button class="sub small" id="mPrFill">日報から項目を足す</button><button class="sub small" id="mPrSetTpl" title="この現場の単価を、ほかの現場のたたき台にする（全部の現場で共通）">この単価をたたき台にする</button><input type="file" id="mPrFile" accept=".csv,text/csv" hidden></div>`];
-  for (const K of PK) {
+  for (const K of only ? [only] : PK) {
     h.push(`<div class="pgrp"><div class="pgh"><b>${K}</b><span class="sp"></span><button class="sub small" data-pcsvout="${K}">${K}の CSV を出す</button><button class="sub small" data-pcsvin="${K}">${K}の CSV を読む</button></div>`);
     PT.forEach((T, ti) => {
       if (T.区分 !== K) return;
