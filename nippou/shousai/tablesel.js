@@ -110,9 +110,11 @@
   /* ---------- まとめて入れる ---------- */
   function apply(grid, label) {
     const R = rect(); if (!R) return;
-    const t = tables()[R.ti]; if (!t) return;
+    let t = tables()[R.ti]; if (!t) return;
     const one = grid.length === 1 && grid[0].length === 1;
     let rb = one ? R.rb : R.ra + grid.length - 1, cb = one ? R.cb : R.ca + Math.max(...grid.map(r => r.length)) - 1;
+    // 行が足りないとき、画面が空き行を増やせるなら増やしてもらう（TableSel.onNeedRows(足りない行の数)。名簿の空き行など）
+    if (rb > t.rows.length - 1 && TS.onNeedRows) { TS.onNeedRows(rb - (t.rows.length - 1)); t = tables()[R.ti]; if (!t) return; }
     const lost = Math.max(0, rb - (t.rows.length - 1)); rb = Math.min(rb, t.rows.length - 1);
     const jobs = [];
     for (let r = R.ra; r <= rb; r++) for (let c = R.ca; c <= cb; c++) {

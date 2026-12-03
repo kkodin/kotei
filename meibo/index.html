@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>名簿</title>
 <link rel="icon" href="../nippou/icon-192.png">
-<link rel="stylesheet" href="app.css?v=202612040229">
+<link rel="stylesheet" href="app.css?v=202612040242">
 </head>
 <body>
 <header id="bar">
@@ -13,7 +13,7 @@
   <nav data-hx-apps class="apps" title="ほかのアプリ（同じ窓で開きます）"></nav>
   <span class="right">
     <span id="who" class="ver"></span>
-    <span class="ver">名簿 12/04 02:29</span>
+    <span class="ver">名簿 12/04 02:42</span>
   </span>
 </header>
 
@@ -39,7 +39,9 @@
   <div class="cobar"><span class="cot">業者</span><div id="cobar" class="cobtns"></div></div>
   <div id="diffs" class="diffs" hidden></div>
   <p id="info" class="info"></p>
-  <div class="tblwrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  <div id="vtog" class="vtog" hidden><span class="cot">見せ方</span><button type="button" data-v="grid">表（Excel のように打つ・貼り付ける）</button><button type="button" data-v="card">カード（1人ずつ）</button></div>
+  <div class="tblwrap" id="tblwrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  <div id="cards" class="cards" hidden></div>
 </main>
 
 <dialog id="dlg"><form method="dialog" id="dlgBody"></form></dialog>
@@ -47,11 +49,12 @@
 
 <!-- 共通の部品（設定・サインイン・読み書き・アプリの行き来・マスタ） -->
 <script src="../common/lib/msal-browser.min.js"></script>
-<script src="../common/config.js?v=202612040229"></script>
-<script src="../common/auth.js?v=202612040229"></script>
-<script src="../common/store.js?v=202612040229"></script>
-<script src="../common/apps.js?v=202612040229"></script>
-<script src="../common/master.js?v=202612040229"></script>
-<script src="app.js?v=202612040229"></script>
+<script src="../common/config.js?v=202612040242"></script>
+<script src="../common/auth.js?v=202612040242"></script>
+<script src="../common/store.js?v=202612040242"></script>
+<script src="../common/apps.js?v=202612040242"></script>
+<script src="../common/master.js?v=202612040242"></script>
+<script src="tablesel.js?v=202612040242"></script>
+<script src="app.js?v=202612040242"></script>
 </body>
 </html>

@@ -65,3 +65,52 @@ input[type=date],input[type=month],input[type=time],input[type=datetime-local],i
 td.wrap { white-space: normal; min-width: 140px; max-width: 260px; font-size: 13px; }
 .sm { font-size: 11px; color: var(--mut); margin-left: 3px; }
 .sm.ng { color: var(--warn); }
+/* セルの表（業者を選んだとき。2026-12-04 ユーザー：カードの内容が1行に並ぶ表・Excel と貼り付けを行き来） */
+#tbl.grid { min-width: 1500px; }
+#tbl.grid td { padding: 0; border-right: 1px solid var(--line); }
+#tbl.grid input { width: 100%; min-width: 90px; border: none; padding: 6px 8px; font: inherit; font-size: 14px; background: transparent; }
+#tbl.grid input:focus { outline: 2px solid #2e6b4f; outline-offset: -2px; background: #fff; }
+#tbl.grid input[readonly] { color: var(--fg); cursor: default; }
+#tbl.grid input.ng { color: var(--warn); }
+#tbl.grid td.nm { white-space: nowrap; }
+#tbl.grid td.nm input { width: auto; min-width: 110px; }
+#tbl.grid td.btn { padding: 2px 6px; border-right: none; }
+#tbl.grid tr.newrow td { background: #fbfdfb; }
+#tbl.grid tbody tr { cursor: default; }
+#tbl.grid tbody tr:hover { background: transparent; }
+table.ed td.tsel { background: #d6e6fb !important; }
+table.ed td.tsel input { background: transparent !important; }
+.tsel-multi table.ed td.tsel-a { outline: 2px solid #1f6fd1; outline-offset: -2px; }
+.tsel-multi table.ed td.tsel { user-select: none; }
+.ctx { position: fixed; z-index: 40; background: #fff; border: 1px solid #bbb; box-shadow: 2px 2px 8px rgba(0,0,0,.25); padding: 3px 0; min-width: 200px; font-size: 13px; }
+.ctx div { display: flex; justify-content: space-between; padding: 5px 14px; cursor: pointer; }
+.ctx div:hover { background: #e5f1e9; }
+.ctx kbd { color: #888; font-family: inherit; font-size: 11px; }
+.ctx hr { border: none; border-top: 1px solid #ddd; margin: 3px 0; }
+/* 表／カードの切り替え（2026-12-04） */
+.vtog { display: flex; gap: 4px; align-items: center; margin: 0 0 8px; flex-wrap: wrap; }
+.vtog .cot { font-size: 13px; color: var(--mut); margin-right: 4px; }
+.vtog button { padding: 3px 12px; font-size: 13px; }
+.vtog button.on { background: var(--pri); color: #fff; border-color: var(--pri); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; display: grid; gap: 3px; align-content: start; text-align: left; font: inherit; }
+.card:hover, .card:focus { border-color: var(--pri); box-shadow: 0 1px 6px rgba(31,58,95,.15); outline: none; }
+.card.out { opacity: .55; }
+.card .ch { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-bottom: 4px; }
+.card .ch b { font-size: 16px; }
+.card .kana { width: 100%; font-size: 12px; color: var(--mut); }
+.card .ci { display: grid; grid-template-columns: 6.5em 1fr; gap: 6px; font-size: 13px; }
+.card .ci span { color: var(--mut); }
+.card .ci b { font-weight: normal; }
+.card .ci.ng b { color: var(--warn); }
+.card.add { border-style: dashed; color: var(--pri); place-content: center; min-height: 120px; text-align: center; }
+/* フォームの共通ルール（§7）：ボタンは上の帯、中身だけスクロール、帯を掴んで動かす（2026-12-04 ユーザー「大事なこと」） */
+dialog#dlg { position: fixed; max-height: calc(100vh - 32px); overflow: hidden; touch-action: none; }
+#dlgBody { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 32px); gap: 0; }
+#dlgBody .dhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 6px; background: var(--pri); color: #fff; cursor: move; user-select: none; touch-action: none; }
+#dlgBody .dhead h2 { margin: 0; font-size: 16px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dlgBody .dhead .grip { font-size: 18px; opacity: .8; padding: 0 4px; }
+#dlgBody .dhead .hbtns { display: flex; gap: 6px; flex: none; }
+#dlgBody .dhead button { padding: 4px 10px; font-size: 13px; cursor: pointer; }
+#dlgBody .dhead button.pri { background: #fff; color: var(--pri); border-color: #fff; font-weight: bold; }
+#dlgBody .dbody { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 14px 18px 18px; display: grid; gap: 10px; align-content: start; }

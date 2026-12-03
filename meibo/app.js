@@ -49,6 +49,47 @@ const coOf = p => p.区分 === "外注" ? (p.会社 || "（会社未定）") : S
 const health = d => { if (!d) return ""; const due = new Date(d + "T12:00:00"); due.setFullYear(due.getFullYear() + 1); return new Date() <= due ? "1年以内" : "1年を超えています"; };
 const age = d => { if (!d) return ""; const b = new Date(d + "T12:00:00"), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a >= 0 ? a + "歳" : ""; };
 const br = s => esc(s || "").replace(/\n/g, "<br>");
+// セルの表の列（カードの項目。[項目, 見出し, 入力の種類]）
+const GC = [["名前", "名前", "text"], ["ふりがな", "ふりがな", "text"], ["職種", "職種", "text"], ["会社ふりがな", "会社のふりがな", "text"], ["生年月日", "生年月日", "date"], ["経験年数", "経験年数（年）", "number"], ["免許", "免許", "text"], ["技能講習", "技能講習", "text"], ["特別安全教育", "特別安全教育", "text"], ["健康診断受診日", "健康診断の受診日", "date"], ["最後の月", "最後の月（辞めた）", "month"]];
+S.newRows = {}; S.blank = 10;
+try { S.view = localStorage.getItem("meibo_view") || "grid"; } catch (e) { S.view = "grid"; }   // 表／カード（この端末で覚える）
+/* セルを直したのをまとめて書く（貼り付けで何十セル変わっても書くのは1回。書いている間に直した分は次の回） */
+const PEND = { ch: {}, t: null, busy: false };
+function queue(name, fields) { PEND.ch[name] = { ...(PEND.ch[name] || {}), ...fields }; clearTimeout(PEND.t); PEND.t = setTimeout(flush, 700); }
+async function flush() {
+  if (PEND.busy) { PEND.t = setTimeout(flush, 500); return; }
+  const ch = PEND.ch; PEND.ch = {}; if (!Object.keys(ch).length) return;
+  PEND.busy = true;
+  try { const r = await HX.savePeople(mst, ch, S.me); toast(`${r.n}人分を共有の名簿に入れました（ほかの端末・アプリにも届きます）`, 3000); }
+  catch (e) { toast("保存できませんでした：" + e.message, 6000); }
+  PEND.busy = false;
+  // 書き終わったら、足した空き行は空に戻す（足した人は上の行に出る）。足せなかった行は残す
+  if (!Object.keys(PEND.ch).length) { S.newRows = Object.fromEntries(Object.values(S.newRows).filter(r => !r._added).map((r, i) => [i, r])); await load(); }
+}
+function gridChange(e) {
+  const t = e.target; if (!t.dataset || !t.dataset.f) return;
+  const f = t.dataset.f; let v = String(t.value || "").trim();
+  if (f === "経験年数" && v) { v = v.normalize("NFKC").replace(/[,\s年]/g, ""); if (isNaN(Number(v)) || Number(v) < 0) { toast("経験年数は0以上の数で入れてください"); t.value = ""; return; } }
+  if (t.dataset.k != null) {
+    const p = S.list.find(x => HX.nameKey(x.名前) === t.dataset.k); if (!p) return;
+    p[f] = v; queue(p.名前, { [f]: v }); return;
+  }
+  if (t.dataset.new != null) {
+    // 空き行：名前が入ったら、この業者の人として足す（同じ行のほかの欄も一緒に）
+    const i = +t.dataset.new, row = S.newRows[i] = { ...(S.newRows[i] || {}), [f]: v };
+    if (f === "名前") { row.名前 = v.replace(/[\s　]+/g, "　"); t.value = row.名前; }
+    const nm = row.名前; if (!nm) return;
+    if (!/^\S+　\S+$/.test(nm)) { toast(`「${nm}」：姓と名の間に空白を入れてください`, 4000); return; }
+    const k = HX.nameKey(nm), dup = S.list.find(x => HX.nameKey(x.名前) === k);
+    if (dup && !row._added) { toast(`「${nm}」はもう名簿にいます（${dup.区分 === "外注" ? dup.会社 || "会社未定" : "自社"}）。足しません`, 5000); return; }
+    const base = S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co === "（会社未定）" ? "" : S.co };
+    const fields = Object.fromEntries(Object.entries(row).filter(([c, x]) => x && !c.startsWith("_")));
+    row._added = true; queue(nm, { ...base, ...fields });
+    if (Object.keys(S.newRows).length >= S.blank - 1) S.blank += 10;   // 空き行が少なくなったら足す（次に描くとき）
+  }
+}
+
+
 
 /* ---------- 見せる ---------- */
 function shown() {
@@ -80,15 +121,45 @@ function render() {
   if (S.base) $("info").textContent = `${rows.length}人を表示（全部で ${S.list.length}人）。名簿の元：${S.base.作成 || ""} に作ったもの。行を押すと直せます。`;
   else $("info").textContent = `${rows.length}人を表示。` + $("info").textContent;
   const tagsOf = p => (p.追加 ? `<span class="tag add">足した</span>` : "") + (p.直した.filter(c => c !== "外す" && c !== "最後の月").length ? `<span class="tag fix" title="${esc(p.直した.join("・"))}">直した</span>` : "") + (dk.has(HX.nameKey(p.名前)) ? `<span class="tag dif">違い</span>` : "") + (p.外す ? `<span class="tag">外した</span>` : "");
-  if (S.co) {
-    // 業者を選んだとき：その業者の作業員名簿（施工体制台帳の作業員名簿に使う項目）
-    $("tbl").tHead.innerHTML = `<tr><th>名前</th><th>ふりがな</th><th>職種</th><th>生年月日</th><th>経験年数</th><th>免許</th><th>技能講習</th><th>特別安全教育</th><th>健康診断</th><th>最後の月</th></tr>`;
-    $("tbl").tBodies[0].innerHTML = rows.map(p => {
+  $("vtog").hidden = !S.co;
+  $("vtog").querySelectorAll("[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
+  $("cards").hidden = !(S.co && S.view === "card"); $("tblwrap").hidden = !!(S.co && S.view === "card");
+  if (S.co && S.view === "card") {
+    // カード（2026-12-04 ユーザー：表とカードを切り替え。良いとこ取り）：1人1枚に項目をぜんぶ見せる。押すと直す窓。最後の「＋」で足す
+    const it = (l, v, cls) => v ? `<div class="ci${cls ? " " + cls : ""}"><span>${l}</span><b>${v}</b></div>` : "";
+    $("cards").innerHTML = rows.map(p => {
       const out = !HX.activeOn(p, now), h = health(p.健康診断受診日);
-      return `<tr data-k="${esc(HX.nameKey(p.名前))}" class="${out ? "out" : ""}"><td>${esc(p.名前)}${tagsOf(p)}</td><td>${esc(p.ふりがな)}</td><td>${esc(p.職種)}</td><td>${esc(p.生年月日 || "")}${p.生年月日 ? `<span class="sm">（${age(p.生年月日)}）</span>` : ""}</td><td>${p.経験年数 ? esc(p.経験年数) + "年" : ""}</td><td class="wrap">${br(p.免許)}</td><td class="wrap">${br(p.技能講習)}</td><td class="wrap">${br(p.特別安全教育)}</td><td>${esc(p.健康診断受診日 || "")}${h ? `<span class="sm ${h === "1年以内" ? "" : "ng"}">（${h}）</span>` : `<span class="sm ng">未入力</span>`}</td><td class="last">${esc(p.最後の月 || "")}</td></tr>`;
-    }).join("") || `<tr><td colspan="10">この業者の作業員はまだいません。「＋ ${esc(S.co === SELFCO ? "自社" : S.co)} に作業員を足す」で足してください。</td></tr>`;
+      return `<div class="card${out ? " out" : ""}" data-more="${esc(HX.nameKey(p.名前))}" tabindex="0" role="button" title="押すと直す">
+        <div class="ch"><b>${esc(p.名前)}</b>${tagsOf(p)}<span class="kana">${esc(p.ふりがな || "")}</span></div>
+        ${it("職種", esc(p.職種 || ""))}${it("生年月日", p.生年月日 ? esc(p.生年月日) + `（${age(p.生年月日)}）` : "")}${it("経験年数", p.経験年数 ? esc(p.経験年数) + "年" : "")}
+        ${it("免許", br(p.免許))}${it("技能講習", br(p.技能講習))}${it("特別安全教育", br(p.特別安全教育))}
+        ${it("健康診断", p.健康診断受診日 ? esc(p.健康診断受診日) + `（${h}）` : "未入力", h === "1年以内" ? "" : "ng")}${it("最後の月", esc(p.最後の月 || ""))}
+      </div>`;
+    }).join("") + `<button type="button" class="card add" id="cardAdd">＋ ${esc(S.co === SELFCO ? "自社" : S.co === "（会社未定）" ? "" : S.co)} に作業員を足す（カードで）</button>`;
+    $("info").textContent = `${rows.length}人。カードを押すと直せます。キーボードでまとめて打つ・Excel から貼り付けるときは「表」に切り替えてください。`;
     return;
   }
+  if (S.co) {
+    // 業者を選んだとき：その業者の作業員名簿を「セルの表」で（2026-12-04 ユーザー：カードの内容が1行に並ぶ表。Excel の範囲から貼り付け・逆に Excel へも）
+    // 1行＝1人、列＝カードの項目。直すとその場で共有の名簿へ（まとめて1回で書く）。下の空き行に名前を入れる・貼り付けると、この業者の人として足す
+    $("tbl").classList.add("ed", "grid");
+    $("tbl").tHead.innerHTML = `<tr>${GC.map(c => `<th>${esc(c[1])}</th>`).join("")}<th></th></tr>`;
+    const cell = (p, c, attr) => {
+      const v = p ? p[c[0]] ?? "" : "";
+      if (p && c[0] === "名前") return `<td class="nm"><input value="${esc(v)}" readonly title="名前を変えるときは「詳しく」から" ${attr}>${tagsOf(p)}</td>`;
+      const h = c[0] === "健康診断受診日" && p ? health(v) : "", ng = h && h !== "1年以内" || (c[0] === "健康診断受診日" && p && !v);
+      return `<td><input type="${c[2]}" value="${esc(v)}" ${attr} data-f="${c[0]}"${c[2] === "number" ? ' min="0" step="0.1"' : ""}${ng ? ' class="ng" title="' + (h || "未入力") + '"' : h ? ` title="${h}"` : ""} autocomplete="off"></td>`;
+    };
+    S.blank = Math.max(S.blank || 10, 5);
+    $("tbl").tBodies[0].innerHTML = rows.map(p => {
+      const out = !HX.activeOn(p, now), k = esc(HX.nameKey(p.名前));
+      return `<tr data-k="${k}" class="${out ? "out" : ""}">${GC.map(c => cell(p, c, `data-k="${k}"`)).join("")}<td class="btn"><button type="button" class="sub" data-more="${k}">詳しく</button></td></tr>`;
+    }).join("") + Array.from({ length: S.blank }, (_, i) => `<tr class="newrow">${GC.map(c => `<td><input type="${c[2]}" data-new="${i}" data-f="${c[0]}" value="${esc((S.newRows[i] || {})[c[0]] || "")}"${c[0] === "名前" ? ' placeholder="ここに名前（貼り付けも）"' : ""} autocomplete="off"></td>`).join("")}<td class="btn"></td></tr>`).join("");
+    $("info").textContent = `${rows.length}人。セルを直すとその場で共有の名簿に入ります。Excel の範囲を貼り付けられます（Ctrl+V・右クリック）。下の空き行に名前を入れる・貼り付けると、この業者の作業員として足します。`;
+    if (window.TableSel) TableSel.refresh($("tblwrap"));
+    return;
+  }
+  $("tbl").classList.remove("ed", "grid");
   $("tbl").tHead.innerHTML = `<tr><th>名前</th><th>ふりがな</th><th>区分</th><th>会社</th><th>職種</th><th>最後の月</th><th>元</th></tr>`;
   $("tbl").tBodies[0].innerHTML = rows.map(p => {
     const out = !HX.activeOn(p, now);
@@ -103,7 +174,11 @@ function edit(k, preset) {
   const v = p || { 名前: "", ふりがな: "", 区分: "外注", 会社: "", 職種: "", 最後の月: "", ...(preset || {}) };
   const opt = (a, cur) => a.map(x => `<option${x === cur ? " selected" : ""}>${x}</option>`).join("");
   const diff = ((S.base && S.base.違い) || []).filter(d => HX.nameKey(d.名前) === k).map(d => esc(d.内容)).join("<br>");
-  $("dlgBody").innerHTML = `<h2>${isNew ? "人を足す" : esc(v.名前)}</h2>
+  // フォームの共通ルール（引継ぎ仕様書 §7・2026-12-04 ユーザー「大事なこと」）：閉じる・やめる・直すのボタンは上の帯に入れて、
+  // 中身だけがスクロールする（ボタンはスクロールしても消えない）。帯を掴んで動かせる。外を押しても閉じない。背景は回らない
+  $("dlgBody").innerHTML = `<div class="dhead"><span class="grip" title="ここを持って動かす">⠿</span><h2>${isNew ? "人を足す" : esc(v.名前)}</h2>
+    <span class="hbtns">${!isNew && S.fix.人[k] ? `<button type="button" data-act="undo" title="この人の直しをやめて、名簿のとおりに戻す">直したのをやめる</button>` : ""}<button type="button" data-act="close">閉じる</button><button type="submit" class="pri" data-act="save">${isNew ? "足す" : "直す"}</button></span></div>
+    <div class="dbody">
     ${b ? `<div class="src">名簿から作った値：${esc(b.区分)}${b.会社 ? "・" + esc(b.会社) : ""}${b.職種 ? "・" + esc(b.職種) : ""}${b.ふりがな ? "・" + esc(b.ふりがな) : ""}（元：${esc((b.元 || []).join("・"))}）${diff ? `<br><b>違い：</b>${diff}` : ""}</div>` : ""}
     ${p && p.追加 ? `<div class="src">この画面で足した人です。</div>` : ""}
     <label>名前（姓と名の間は全角の空白）<input name="名前" value="${esc(v.名前)}" ${isNew ? "required" : ""} placeholder="例：山田　太郎"></label>
@@ -124,12 +199,12 @@ function edit(k, preset) {
       <label>メモ<input name="メモ" value="${esc(p && p.メモ || "")}"></label></div>
     ${isNew ? "" : `<label class="chk"><input type="checkbox" name="外す" ${p.外す ? "checked" : ""}> 名簿から外す（間違って入った人など。どの月にも出さない）</label>`}
     ${p && p.更新 ? `<div class="src">最後に直した：${esc(p.更新)}　${esc(p.更新者 || "")}</div>` : ""}
-    <div class="btns">${!isNew && S.fix.人[k] ? `<button type="button" class="left" data-act="undo">直したのをやめる（名簿のとおりに戻す）</button>` : ""}
-      <button type="button" data-act="close">閉じる</button><button type="submit" class="pri" data-act="save">${isNew ? "足す" : "直す"}</button></div>`;
+    </div>`;
   const fm = $("dlgBody");
+  S.dirty = false; fm.oninput = () => { S.dirty = true; };
   fm.onclick = async e => {
     const a = e.target.closest("[data-act]"); if (!a) return;
-    if (a.dataset.act === "close") { $("dlg").close(); return; }
+    if (a.dataset.act === "close") { closeDlg(); return; }
     if (a.dataset.act === "undo") { e.preventDefault(); if (!confirm("この人の直しをやめて、名簿のとおりに戻しますか？")) return; await saveOne(k, null, null); $("dlg").close(); }
   };
   fm.onsubmit = async e => {
@@ -152,8 +227,31 @@ function edit(k, preset) {
     await saveOne(nk, keys.length ? ent : null, lastChanged ? { name, last } : null);
     $("dlg").close();
   };
-  $("dlg").showModal();
+  const d = $("dlg"); d.style.left = ""; d.style.top = ""; d.style.margin = "";
+  d.showModal();
+  const f0 = fm.querySelector(".dbody input:not([type=checkbox]):not([readonly])"); if (f0) f0.focus({ preventScroll: true });
 }
+// 閉じる（入れかけなら確かめる）
+function closeDlg() { if (S.dirty && !confirm("入れかけの内容があります。保存しないで閉じますか？")) return; S.dirty = false; $("dlg").close(); }
+// 窓：Esc は入れかけなら確かめる・帯を掴んで動かす（画面の外へ出切らない）・中身の外のホイールで背景を回さない
+(function () {
+  const d = $("dlg");
+  d.addEventListener("cancel", e => { e.preventDefault(); closeDlg(); });
+  let drag = null;
+  d.addEventListener("pointerdown", e => {
+    const h = e.target.closest(".dhead"); if (!h || e.target.closest("button")) return;
+    const r = d.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width };
+    d.style.margin = "0"; d.style.left = r.left + "px"; d.style.top = r.top + "px";
+    h.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  d.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const x = Math.min(Math.max(e.clientX - drag.dx, 60 - drag.w), innerWidth - 60), y = Math.min(Math.max(e.clientY - drag.dy, 0), innerHeight - 40);
+    d.style.left = x + "px"; d.style.top = y + "px";
+  });
+  d.addEventListener("pointerup", () => { drag = null; });
+  d.addEventListener("wheel", e => { const sc = e.target.closest(".dbody"); if (!sc || sc.scrollHeight <= sc.clientHeight) e.preventDefault(); }, { passive: false });
+})();
 // 1人分を書く：書く直前に読み直して、その人の分だけ入れる（ほかの人が同時に直した分を消さない）
 async function saveOne(k, ent, mirror) {
   for (let i = 0; i < 3; i++) {
@@ -200,7 +298,13 @@ async function start() {
   $("bAdd").onclick = () => edit(null, !S.co || S.co === "（会社未定）" ? null : S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co });
   // ?co=業者名 で開くとその業者（マスター画面の外注から）
   try { const c = new URLSearchParams(location.search).get("co"); if (c) S.co = c; } catch (e) { }
-  $("tbl").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
+  // 表を押すと直す窓。セルの表（業者を選んだとき）は「詳しく」だけ
+  $("tbl").tBodies[0].onclick = e => { const m = e.target.closest("[data-more]"); if (m) { edit(m.dataset.more); return; } if ($("tbl").classList.contains("grid")) return; const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
+  $("tbl").addEventListener("change", gridChange);
+  $("vtog").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; S.view = b.dataset.v; try { localStorage.setItem("meibo_view", S.view); } catch (x) { } render(); };
+  $("cards").onclick = e => { if (e.target.closest("#cardAdd")) { $("bAdd").click(); return; } const c = e.target.closest("[data-more]"); if (c) edit(c.dataset.more); };
+  $("cards").onkeydown = e => { const c = e.target.closest("[data-more]"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); edit(c.dataset.more); } };
+  if (window.TableSel) { TableSel.attach($("tblwrap")); TableSel.onNeedRows = n => { S.blank += n + 5; render(); }; }
   $("diffs").onclick = e => { const a = e.target.closest("[data-n]"); if (!a) return; e.preventDefault(); edit(HX.nameKey(a.dataset.n)); };
   try { await load(); } catch (e) { toast("名簿を読めませんでした：" + e.message, 8000); }
 }
