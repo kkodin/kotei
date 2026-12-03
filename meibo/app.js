@@ -29,18 +29,26 @@ function seedDemo() {
     P("例題　太郎", "れいだい　たろう", "外注", "Ａ工業", "土工", ["作業員名簿"]),
     P("例題　次郎", "れいだい　じろう", "外注", "Ｂ建設", "オペ", ["作業員名簿"])
   ], 違い: [{ 名前: "見本　三太", 内容: "作業員名簿にいない（ふりがな・職種が無い）" }] };
-  const a = { "マスタ/人.json": { data: base, eTag: "d1" }, "退職者.json": { data: { 形式: "退職者", 人: [{ 名前: "試し　二郎", 最後の月: "2026-09" }] }, eTag: "d2" } };
+  const a = { "マスタ/人.json": { data: base, eTag: "d1" }, "マスタ.json": { data: { 外注業者: ["Ａ工業", "Ｂ建設", "Ｃ組"] }, eTag: "d3" },"退職者.json": { data: { 形式: "退職者", 人: [{ 名前: "試し　二郎", 最後の月: "2026-09" }] }, eTag: "d2" } };
   try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) { }
 }
 
 /* ---------- 読む ---------- */
 async function load() {
-  const [b, f, r] = await Promise.all([mst.get("人.json"), mst.get("人_手直し.json"), root.get("退職者.json").catch(() => null)]);
+  const [b, f, r, g, k] = await Promise.all([mst.get("人.json"), mst.get("人_手直し.json"), root.get("退職者.json").catch(() => null), mst.get("外注_手直し.json").catch(() => null), root.get("マスタ.json").catch(() => null)]);
   S.base = b ? b.data : null; S.fix = f ? f.data : { 形式: "人_手直し", 版: 1, 人: {} }; S.fixTag = f ? f.eTag : null;
   S.ret = r ? r.data : { 形式: "退職者", 版: 1, 人: [] }; S.retTag = r ? r.eTag : null;
   S.list = HX.people(S.base, S.fix, S.ret);
+  // 外注業者マスタ（配置表の外注業者＋作業員名簿の会社＋マスター画面で足した業者。外した業者は出さない）
+  S.gai = HX.mergeRows ? HX.liveRows(HX.gaichu(k && k.data, S.base, g && g.data)).map(x => x.名前) : [];
   render();
 }
+const SELFCO = "（自社：社員・従業員）";
+// その人の業者（外注は会社。会社が空の外注は「会社未定」）
+const coOf = p => p.区分 === "外注" ? (p.会社 || "（会社未定）") : SELFCO;
+const health = d => { if (!d) return ""; const due = new Date(d + "T12:00:00"); due.setFullYear(due.getFullYear() + 1); return new Date() <= due ? "1年以内" : "1年を超えています"; };
+const age = d => { if (!d) return ""; const b = new Date(d + "T12:00:00"), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a >= 0 ? a + "歳" : ""; };
+const br = s => esc(s || "").replace(/\n/g, "<br>");
 
 /* ---------- 見せる ---------- */
 function shown() {
@@ -51,7 +59,7 @@ function shown() {
     else if (S.f === "fix") { if (!(p.直した.length || p.追加)) return false; }
     else if (S.f !== "all" && p.区分 !== S.f) return false;
     if (q && ![p.名前, p.ふりがな, p.会社, p.職種].some(v => HX.nameKey(v).toLowerCase().includes(q))) return false;
-    if (S.co && (S.co === "（社員・従業員）" ? p.区分 === "外注" : (p.会社 || "") !== S.co)) return false;   // 業者ごと（2026-12-04 ユーザー）
+    if (S.co && HX.normName(coOf(p)) !== HX.normName(S.co)) return false;   // 業者ごと（2026-12-04 ユーザー）
     return true;
   });
 }
@@ -60,23 +68,39 @@ function render() {
   const diffs = (S.base && S.base.違い) || [];
   $("diffs").hidden = !diffs.length;
   $("diffs").innerHTML = diffs.length ? `<b>2つの名簿（配置表の名簿・作業員名簿）に違いがあります：${diffs.length}件</b>　名前を押して確かめ、必要なら直してください。<ul>${diffs.map(d => `<li><a href="#" data-n="${esc(d.名前)}">${esc(d.名前)}</a>：${esc(d.内容)}</li>`).join("")}</ul>` : "";
-  // 業者で絞る：自社（社員・従業員）＋名簿に出てくる外注の会社
-  const cos = [...new Set(S.list.filter(p => p.区分 === "外注" && p.会社).map(p => p.会社))].sort((a, b) => a.localeCompare(b, "ja"));
-  $("co").innerHTML = `<option value="">業者：すべて</option><option${S.co === "（社員・従業員）" ? " selected" : ""}>（社員・従業員）</option>` + cos.map(c => `<option${c === S.co ? " selected" : ""}>${esc(c)}</option>`).join("");
+  // 業者：自社（社員・従業員）＋外注業者マスタ（人数0の業者も出す）＋名簿にだけ出てくる会社＋会社未定
+  const now0 = ym(new Date()), live = S.list.filter(p => HX.activeOn(p, now0));
+  const cnt = new Map(); live.forEach(p => { const c = HX.normName(coOf(p)); cnt.set(c, (cnt.get(c) || 0) + 1); });
+  const names = new Map(); (S.gai || []).forEach(n => names.set(HX.normName(n), n)); live.forEach(p => { if (p.区分 === "外注" && p.会社 && !names.has(HX.normName(p.会社))) names.set(HX.normName(p.会社), p.会社); });
+  const cos = [...names.values()].sort((a, b) => (cnt.get(HX.normName(b)) ? 1 : 0) - (cnt.get(HX.normName(a)) ? 1 : 0) || a.localeCompare(b, "ja"));
+  const cb = (v, t, n) => `<button type="button" class="${(S.co || "") === v ? "on" : ""}${n ? "" : " zero"}" data-co="${esc(v)}">${esc(t)}<span class="n">${n}</span></button>`;
+  $("cobar").innerHTML = cb("", "すべて", live.length) + cb(SELFCO, "自社（社員・従業員）", cnt.get(HX.normName(SELFCO)) || 0) + cos.map(c => cb(c, c, cnt.get(HX.normName(c)) || 0)).join("") + (cnt.get(HX.normName("（会社未定）")) ? cb("（会社未定）", "会社未定", cnt.get(HX.normName("（会社未定）"))) : "");
+  $("bAdd").textContent = S.co && S.co !== "（会社未定）" ? `＋ ${S.co === SELFCO ? "自社" : S.co} に作業員を足す` : "＋ 人を足す";
   const rows = shown(), now = ym(new Date()), dk = new Set(diffs.map(d => HX.nameKey(d.名前)));
   if (S.base) $("info").textContent = `${rows.length}人を表示（全部で ${S.list.length}人）。名簿の元：${S.base.作成 || ""} に作ったもの。行を押すと直せます。`;
+  else $("info").textContent = `${rows.length}人を表示。` + $("info").textContent;
+  const tagsOf = p => (p.追加 ? `<span class="tag add">足した</span>` : "") + (p.直した.filter(c => c !== "外す" && c !== "最後の月").length ? `<span class="tag fix" title="${esc(p.直した.join("・"))}">直した</span>` : "") + (dk.has(HX.nameKey(p.名前)) ? `<span class="tag dif">違い</span>` : "") + (p.外す ? `<span class="tag">外した</span>` : "");
+  if (S.co) {
+    // 業者を選んだとき：その業者の作業員名簿（施工体制台帳の作業員名簿に使う項目）
+    $("tbl").tHead.innerHTML = `<tr><th>名前</th><th>ふりがな</th><th>職種</th><th>生年月日</th><th>経験年数</th><th>免許</th><th>技能講習</th><th>特別安全教育</th><th>健康診断</th><th>最後の月</th></tr>`;
+    $("tbl").tBodies[0].innerHTML = rows.map(p => {
+      const out = !HX.activeOn(p, now), h = health(p.健康診断受診日);
+      return `<tr data-k="${esc(HX.nameKey(p.名前))}" class="${out ? "out" : ""}"><td>${esc(p.名前)}${tagsOf(p)}</td><td>${esc(p.ふりがな)}</td><td>${esc(p.職種)}</td><td>${esc(p.生年月日 || "")}${p.生年月日 ? `<span class="sm">（${age(p.生年月日)}）</span>` : ""}</td><td>${p.経験年数 ? esc(p.経験年数) + "年" : ""}</td><td class="wrap">${br(p.免許)}</td><td class="wrap">${br(p.技能講習)}</td><td class="wrap">${br(p.特別安全教育)}</td><td>${esc(p.健康診断受診日 || "")}${h ? `<span class="sm ${h === "1年以内" ? "" : "ng"}">（${h}）</span>` : `<span class="sm ng">未入力</span>`}</td><td class="last">${esc(p.最後の月 || "")}</td></tr>`;
+    }).join("") || `<tr><td colspan="10">この業者の作業員はまだいません。「＋ ${esc(S.co === SELFCO ? "自社" : S.co)} に作業員を足す」で足してください。</td></tr>`;
+    return;
+  }
+  $("tbl").tHead.innerHTML = `<tr><th>名前</th><th>ふりがな</th><th>区分</th><th>会社</th><th>職種</th><th>最後の月</th><th>元</th></tr>`;
   $("tbl").tBodies[0].innerHTML = rows.map(p => {
     const out = !HX.activeOn(p, now);
-    const tags = (p.追加 ? `<span class="tag add">足した</span>` : "") + (p.直した.filter(c => c !== "外す" && c !== "最後の月").length ? `<span class="tag fix" title="${esc(p.直した.join("・"))}">直した</span>` : "") + (dk.has(HX.nameKey(p.名前)) ? `<span class="tag dif">違い</span>` : "") + (p.外す ? `<span class="tag">外した</span>` : "");
-    return `<tr data-k="${esc(HX.nameKey(p.名前))}" class="${out ? "out" : ""}"><td>${esc(p.名前)}${tags}</td><td>${esc(p.ふりがな)}</td><td>${esc(p.区分)}</td><td>${esc(p.会社)}</td><td>${esc(p.職種)}</td><td class="last">${esc(p.最後の月 || "")}</td><td>${esc((p.元 || []).join("・"))}</td></tr>`;
+    return `<tr data-k="${esc(HX.nameKey(p.名前))}" class="${out ? "out" : ""}"><td>${esc(p.名前)}${tagsOf(p)}</td><td>${esc(p.ふりがな)}</td><td>${esc(p.区分)}</td><td>${esc(p.会社)}</td><td>${esc(p.職種)}</td><td class="last">${esc(p.最後の月 || "")}</td><td>${esc((p.元 || []).join("・"))}</td></tr>`;
   }).join("") || `<tr><td colspan="7">当てはまる人はいません</td></tr>`;
 }
 
 /* ---------- 直す・足す ---------- */
 function baseOf(k) { return ((S.base && S.base.人) || []).find(p => HX.nameKey(p.名前) === k) || null; }
-function edit(k) {
+function edit(k, preset) {
   const p = k ? S.list.find(x => HX.nameKey(x.名前) === k) : null, b = k ? baseOf(k) : null, isNew = !p;
-  const v = p || { 名前: "", ふりがな: "", 区分: "外注", 会社: "", 職種: "", 最後の月: "" };
+  const v = p || { 名前: "", ふりがな: "", 区分: "外注", 会社: "", 職種: "", 最後の月: "", ...(preset || {}) };
   const opt = (a, cur) => a.map(x => `<option${x === cur ? " selected" : ""}>${x}</option>`).join("");
   const diff = ((S.base && S.base.違い) || []).filter(d => HX.nameKey(d.名前) === k).map(d => esc(d.内容)).join("<br>");
   $("dlgBody").innerHTML = `<h2>${isNew ? "人を足す" : esc(v.名前)}</h2>
@@ -85,7 +109,7 @@ function edit(k) {
     <label>名前（姓と名の間は全角の空白）<input name="名前" value="${esc(v.名前)}" ${isNew ? "required" : ""} placeholder="例：山田　太郎"></label>
     <div class="row"><label>ふりがな<input name="ふりがな" value="${esc(v.ふりがな)}"></label>
       <label>区分<select name="区分">${opt(["社員", "従業員", "外注"], v.区分)}</select></label></div>
-    <div class="row"><label>会社（外注のとき）<input name="会社" value="${esc(v.会社)}"></label>
+    <div class="row"><label>会社（外注のとき）<input name="会社" value="${esc(v.会社)}" list="coList" autocomplete="off"><datalist id="coList">${(S.gai || []).map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
       <label>職種<input name="職種" value="${esc(v.職種)}"></label></div>
     <details class="more"${HX.PEOPLE_MORE.some(c => v[c]) ? " open" : ""}><summary>作業員名簿（施工体制台帳）の項目</summary>
       <div class="row"><label>会社のふりがな<input name="会社ふりがな" value="${esc(v.会社ふりがな || "")}"></label>
@@ -171,8 +195,11 @@ async function start() {
   $("app").hidden = false;
   $("tabs").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = b.dataset.f; $("tabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); render(); };
   $("q").oninput = e => { S.q = e.target.value; render(); };
-  $("co").onchange = e => { S.co = e.target.value; render(); };
-  $("bAdd").onclick = () => edit(null);
+  $("cobar").onclick = e => { const b = e.target.closest("[data-co]"); if (!b) return; S.co = b.dataset.co; render(); };
+  // 業者を選んでいるときは、その業者の作業員として足す
+  $("bAdd").onclick = () => edit(null, !S.co || S.co === "（会社未定）" ? null : S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co });
+  // ?co=業者名 で開くとその業者（マスター画面の外注から）
+  try { const c = new URLSearchParams(location.search).get("co"); if (c) S.co = c; } catch (e) { }
   $("tbl").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
   $("diffs").onclick = e => { const a = e.target.closest("[data-n]"); if (!a) return; e.preventDefault(); edit(HX.nameKey(a.dataset.n)); };
   try { await load(); } catch (e) { toast("名簿を読めませんでした：" + e.message, 8000); }

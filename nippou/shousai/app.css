@@ -568,3 +568,7 @@ table.ed.sites td input[type=date] { width: 125px; }
 td.wname { white-space: nowrap; }
 td.wname input { width: calc(100% - 22px) !important; min-width: 90px; }
 a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--head); border-radius: 3px; color: var(--head); background: #fff; text-decoration: none; font-size: 12px; }
+/* 共有のマスタへ移る（2026-12-04） */
+.mgo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; padding: 6px 10px; background: #fff8e6; border: 1px solid #ecd39a; border-radius: 6px; }
+.mgo .note { margin: 0; }
+.mgo + .mtabs { margin-top: 0; }

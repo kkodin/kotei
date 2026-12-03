@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>名簿</title>
 <link rel="icon" href="../nippou/icon-192.png">
-<link rel="stylesheet" href="app.css?v=202612040209">
+<link rel="stylesheet" href="app.css?v=202612040229">
 </head>
 <body>
 <header id="bar">
@@ -13,7 +13,7 @@
   <nav data-hx-apps class="apps" title="ほかのアプリ（同じ窓で開きます）"></nav>
   <span class="right">
     <span id="who" class="ver"></span>
-    <span class="ver">名簿 12/04 02:09</span>
+    <span class="ver">名簿 12/04 02:29</span>
   </span>
 </header>
 
@@ -32,13 +32,14 @@
       <button type="button" data-f="fix">直した・足した</button>
       <button type="button" data-f="out">辞めた・外した</button>
     </div>
-    <select id="co" aria-label="業者で絞る"><option value="">業者：すべて</option></select>
     <input id="q" type="search" placeholder="名前・ふりがな・会社で探す" autocomplete="off">
     <button id="bAdd" type="button" class="pri">＋ 人を足す</button>
   </div>
+  <!-- 業者ごと（2026-12-04 ユーザー：外注業者マスタ → 業者ごとに作業員の名前・ふりがな・資格・健康診断など） -->
+  <div class="cobar"><span class="cot">業者</span><div id="cobar" class="cobtns"></div></div>
   <div id="diffs" class="diffs" hidden></div>
   <p id="info" class="info"></p>
-  <div class="tblwrap"><table id="tbl"><thead><tr><th>名前</th><th>ふりがな</th><th>区分</th><th>会社</th><th>職種</th><th>最後の月</th><th>元</th></tr></thead><tbody></tbody></table></div>
+  <div class="tblwrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
 </main>
 
 <dialog id="dlg"><form method="dialog" id="dlgBody"></form></dialog>
@@ -46,11 +47,11 @@
 
 <!-- 共通の部品（設定・サインイン・読み書き・アプリの行き来・マスタ） -->
 <script src="../common/lib/msal-browser.min.js"></script>
-<script src="../common/config.js?v=202612040209"></script>
-<script src="../common/auth.js?v=202612040209"></script>
-<script src="../common/store.js?v=202612040209"></script>
-<script src="../common/apps.js?v=202612040209"></script>
-<script src="../common/master.js?v=202612040209"></script>
-<script src="app.js?v=202612040209"></script>
+<script src="../common/config.js?v=202612040229"></script>
+<script src="../common/auth.js?v=202612040229"></script>
+<script src="../common/store.js?v=202612040229"></script>
+<script src="../common/apps.js?v=202612040229"></script>
+<script src="../common/master.js?v=202612040229"></script>
+<script src="app.js?v=202612040229"></script>
 </body>
 </html>

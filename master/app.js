@@ -49,7 +49,7 @@ const KINDS = [
     id: "gaichu", name: "外注", file: "外注_手直し.json", unit: "社",
     key: nameKey,
     fields: [T("名前", "会社名", { req: 1, ph: "例：○○工業" }), T("略称", "略称", { half: 1 }), T("ふりがな", "ふりがな", { half: 1 }), T("職種", "職種（主な仕事）"), T("別名", "別名（表記ゆれ。「、」で区切る）", { ph: "例：(株)○○工業、○○" })],
-    cols: [["会社名", r => r.名前, 1], ["略称", r => r.略称], ["ふりがな", r => r.ふりがな], ["職種", r => r.職種], ["名簿の人数", r => r.人数 || "", 0, "num"], ["元", r => r.元.join("・")]],
+    cols: [["会社名", r => r.名前, 1], ["略称", r => r.略称], ["ふりがな", r => r.ふりがな], ["職種", r => r.職種], ["名簿の人数", r => r.人数 || "", 0, "num"], ["作業員名簿", r => "", 0, "", r => `<a class="tolink" href="../meibo/${DEMO ? "?demo&" : "?"}co=${encodeURIComponent(r.名前 || "")}" title="この業者の作業員（名前・ふりがな・資格・健康診断など）を名簿の画面で見る・直す・足す">作業員を見る</a>`], ["元", r => r.元.join("・")]],
     base() {
       const m = new Map(), add = (name, src) => { const k = nk(name); if (!k) return null; let r = m.get(k); if (!r) { r = { 名前: name, 元: [], 人数: 0 }; m.set(k, r); } if (!r.元.includes(src)) r.元.push(src); return r; };
       for (const n of (SRC.工程 && SRC.工程.外注業者) || []) add(n, "配置表");
@@ -161,7 +161,7 @@ function render() {
   $("tbl").tHead.innerHTML = `<tr>${K.cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>`;
   $("tbl").tBodies[0].innerHTML = rows.map(r => {
     const tags = (r.追加 ? `<span class="tag add">足した</span>` : "") + (r.直した.length ? `<span class="tag fix" title="${esc(r.直した.join("・"))}">直した</span>` : "") + (r.外す ? `<span class="tag">外した</span>` : "") + (r.使わない ? `<span class="tag" title="自社機械稼働表で「使わない」にしてある">稼働表で使わない</span>` : "");
-    return `<tr data-k="${esc(r._k)}" class="${r.外す ? "out" : ""}">${K.cols.map(c => `<td class="${c[3] || ""}">${esc(c[1](r))}${c[2] ? tags : ""}</td>`).join("")}</tr>`;
+    return `<tr data-k="${esc(r._k)}" class="${r.外す ? "out" : ""}">${K.cols.map(c => `<td class="${c[3] || ""}">${c[4] ? c[4](r) : esc(c[1](r))}${c[2] ? tags : ""}</td>`).join("")}</tr>`;
   }).join("") || `<tr><td colspan="${K.cols.length}">${all.length ? "当てはまるものはありません" : "まだありません。「＋ " + esc(K.name) + "を足す」で足してください。"}</td></tr>`;
 }
 
@@ -294,7 +294,7 @@ async function start() {
   $("tabs").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = b.dataset.f; $("tabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); render(); };
   $("q").oninput = e => { S.q = e.target.value; render(); };
   $("bAdd").onclick = () => edit(null);
-  $("tbl").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
+  $("tbl").tBodies[0].onclick = e => { if (e.target.closest("a")) return; const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };   // 名簿へのリンクは窓を開かない
   render();
   try { await loadAll(); } catch (e) { toast("マスターを読めませんでした：" + e.message, 8000); }
 }

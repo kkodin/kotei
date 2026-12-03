@@ -12,9 +12,9 @@
 <meta name="apple-mobile-web-app-title" content="工事日報">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="icon" href="../icon-192.png">   <!-- 工事日報（nippou/）と同じアイコン。詳細日報は工事日報の中（nippou/shousai/）に置く -->
-<link rel="stylesheet" href="app.css?v=202612040209">
-<link rel="stylesheet" href="../../common/report-time.css?v=202612040209">
-<link rel="stylesheet" href="../../common/combobox.css?v=202612040209">
+<link rel="stylesheet" href="app.css?v=202612040229">
+<link rel="stylesheet" href="../../common/report-time.css?v=202612040229">
+<link rel="stylesheet" href="../../common/combobox.css?v=202612040229">
 </head>
 <body>
 <header id="top">
@@ -23,7 +23,7 @@
   <nav id="views">
     <button data-tab="sheet" class="on" title="1日1枚の作業日報">日報</button>
     <button data-tab="sum" title="締め期間の集計（日別・作業員別・機材別）">集計</button>
-    <button data-tab="master" title="元請・現場・作業員名簿・職種・機材">現場・名簿</button>
+    <button data-tab="master" title="この現場の決まり（定時・締め日）・使用機材・工種・単価。作業員・業者・現場はマスターで">現場の設定</button>
   </nav>
   <nav id="apps" title="ほかのアプリ（同じ窓で開きます）" hidden><!-- タイトルのプルダウンにした（ボタンは link.js が使うので残して隠す） -->
     <button id="goNippou" class="sub">工事日報</button>
@@ -40,7 +40,7 @@
     <button id="bSaveFile" class="sub" title="この現場の日報をファイル（.json）に保存">保存</button>
     <button id="bLoadFile" class="sub" title="保存したファイル（.json）を取り込む">取込</button>
     <input type="file" id="fileIn" accept=".json,application/json,.xlsx,.xls" hidden>
-    <span id="ver" class="ver">本番版 12/04 02:09</span>
+    <span id="ver" class="ver">本番版 12/04 02:29</span>
   </span>
 </header>
 
@@ -280,22 +280,22 @@
 
 <!-- 共通の部品（設定・サインイン・アプリの行き来・マスタ・Excel の部品。2026-11-16 開発環境の整理） -->
 <script src="../../common/lib/msal-browser.min.js"></script>
-<script src="../../common/config.js?v=202612040209"></script>
-<script src="../../common/auth.js?v=202612040209"></script>
-<script src="../../common/apps.js?v=202612040209"></script>
-<script src="../../common/appmenu.js?v=202612040209"></script>
-<script src="../../common/store.js?v=202612040209"></script>
-<script src="../../common/master.js?v=202612040209"></script>
+<script src="../../common/config.js?v=202612040229"></script>
+<script src="../../common/auth.js?v=202612040229"></script>
+<script src="../../common/apps.js?v=202612040229"></script>
+<script src="../../common/appmenu.js?v=202612040229"></script>
+<script src="../../common/store.js?v=202612040229"></script>
+<script src="../../common/master.js?v=202612040229"></script>
 <script src="../../common/lib/exceljs.min.js"></script>
 <script src="../../common/lib/xlsx.full.min.js"></script>
-<script src="../../common/report-time.js?v=202612040209"></script>
-<script src="grid.js?v=202612040209"></script>
-<script src="calendar-tools.js?v=202612040209"></script>
-<script src="navigation.js?v=202612040209"></script>
-<script src="../../common/combobox.js?v=202612040209"></script>
-<script src="tablesel.js?v=202612040209"></script>
-<script src="app.js?v=202612040209"></script>
-<script src="link.js?v=202612040209"></script>
-<script src="writer.js?v=202612040209"></script>
+<script src="../../common/report-time.js?v=202612040229"></script>
+<script src="grid.js?v=202612040229"></script>
+<script src="calendar-tools.js?v=202612040229"></script>
+<script src="navigation.js?v=202612040229"></script>
+<script src="../../common/combobox.js?v=202612040229"></script>
+<script src="tablesel.js?v=202612040229"></script>
+<script src="app.js?v=202612040229"></script>
+<script src="link.js?v=202612040229"></script>
+<script src="writer.js?v=202612040229"></script>
 </body>
 </html>

@@ -52,4 +52,16 @@ input[type=date],input[type=month],input[type=time],input[type=datetime-local],i
 #dlgBody details.more[open] { display: grid; }
 #dlgBody details.more summary { cursor: pointer; font-size: 13px; color: var(--mut); }
 #dlgBody textarea { font: inherit; width: 100%; box-sizing: border-box; }
-#co { margin-right: 6px; }
+
+/* 業者ごと（2026-12-04 ユーザー：外注業者マスタ → 業者ごとの作業員名簿） */
+.cobar { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; }
+.cobar .cot { font-size: 13px; color: var(--mut); padding-top: 5px; white-space: nowrap; }
+.cobtns { display: flex; gap: 4px; flex-wrap: wrap; }
+.cobtns button { padding: 3px 10px; font-size: 13px; }
+.cobtns button.on { background: #2e6b4f; color: #fff; border-color: #2e6b4f; }
+.cobtns button.zero { color: var(--mut); }
+.cobtns .n { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 8px; background: rgba(0,0,0,.07); font-size: 11px; }
+.cobtns button.on .n { background: rgba(255,255,255,.25); }
+td.wrap { white-space: normal; min-width: 140px; max-width: 260px; font-size: 13px; }
+.sm { font-size: 11px; color: var(--mut); margin-left: 3px; }
+.sm.ng { color: var(--warn); }

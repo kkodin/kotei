@@ -51,3 +51,4 @@ tr.out td { color: var(--mut); text-decoration: line-through; }
 @media (max-width: 600px) { .dbody .row { grid-template-columns: 1fr; } main { padding: 10px 12px 40px; } }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
+a.tolink { font-size: 13px; color: #1f3a5f; white-space: nowrap; }

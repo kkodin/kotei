@@ -410,8 +410,12 @@ function redo() { if (!canEdit()) return; const sn = REDO.pop(); if (!sn) return
    ・作業員名を入れると会社も入る：この現場の名簿（作業員[].会社）→ ほかの現場の名簿 → 配置表の名簿（社員・従業員＝自社、外注業者＝その名前）。
    ・日報の会社の欄を直すと、この現場の名簿の会社も直る（次からその人はその会社で入る）。
    ・「現場・名簿」の「名前一覧・会社の振り分け」で、日報に出てくる名前をまとめて振り分け、日報に入れる。CSV（名前,会社）でも読める。 */
+// 共有の名簿で今の月に出してよい人（2026-12-04：作業員・業者はマスター／名簿で直して、みんなで共有）
+function livePeople() { const m = ymd(new Date()).slice(0, 7); return ((window.PPL && PPL.list) || []).filter(p => p && p.名前 && HX.activeOn(p, m)); }
 function companyOf(name, s = site()) {
   const k = nk(name); if (!k) return "";
+  // 共有の名簿が先（外注はその会社、社員・従業員は自社）。無ければ今までどおり現場の名前一覧・配置表の名簿
+  const p = pplOf(name); if (p && !p.外す) { if (p.区分 === "外注") { if (p.会社) return p.会社; } else return SELF; }
   const hit = list => (list || []).find(w => nk(w.名前) === k && w.会社);
   const w = hit(s && s.作業員) || DB.現場.map(x => hit(x.作業員)).find(Boolean);
   if (w) return w.会社;
@@ -910,6 +914,7 @@ function colWords(key, c, row) {
     s.作業員.forEach(w => w.名前 && pool.add(masterName(w.名前)));
     DB.現場.forEach(x => (x.作業員 || []).forEach(w => w.名前 && pool.add(masterName(w.名前))));
     MS.社員.forEach(n => n && pool.add(n)); MS.従業員.forEach(n => n && pool.add(n)); /* 外注業者は会社欄で選ぶ */
+    livePeople().forEach(p => pool.add(p.名前));   // 共有の名簿（名簿の画面で業者ごとに足した作業員も）
     for (const dd of Object.values(s.日)) (dd[ARR[key]] || []).forEach(r => r && r[0] && pool.add(r[0]));
     return [...pool].filter(n => isWorkerName(n) && loose(companyOf(n, s) || "") === want).sort((a, b) => a.localeCompare(b, "ja"));
   }
@@ -2784,12 +2789,16 @@ function renderMaster() {
     <div class="mbox"><h4>会社・所有者の一覧</h4><textarea id="mCo" rows="6" cols="22">${esc((DB.会社一覧 || []).join("\n"))}</textarea><p class="note">1行に1つ。日報の会社・所有者の選択肢に出ます<br>（自社・配置表の外注業者・リース会社はいつも出ます）。</p></div></div>`);
   cut("wx", "天気・会社");
   // 並び：この現場のもの → 共通のもの
-  const order = ["roster", "kizai", "skou", "price_労務", "price_機械", "price_材料", "price_通勤費", "rule", "yure", "sites", "gen", "kou", "wx", "master"];
+  const order = ["rule", "kizai", "skou", "price_労務", "price_機械", "price_材料", "price_通勤費", "yure", "roster", "sites", "gen", "kou", "wx", "master"];
   SEC.sort((p, q) => order.indexOf(p.k) - order.indexOf(q.k));
+  // 2026-12-04 ユーザー：現場・名簿（作業員・業者・現場一覧・元請）はマスターで触る・みんなで共有 → ここには出さない（名前一覧は日報に出てきた人を覚えるため作るだけ）
+  for (const k of ["roster", "sites", "gen"]) { const i = SEC.findIndex(x => x.k === k); if (i >= 0) SEC.splice(i, 1); }
   const cur = SEC.find(x => x.k === UI.mTab) || SEC[0];
   const tab = x => `<button type="button" class="${x === cur ? "on" : ""}" data-mtab="${x.k}">${esc(x.t)}</button>`;
   const mine = SEC.filter(x => x.needSite), all = SEC.filter(x => !x.needSite);
-  $("masterBody").innerHTML = `<nav class="mtabs">${mine.length ? `<span class="mtl">${esc(siteLabel(s))}</span>${mine.map(tab).join("")}<span class="mts"></span>` : ""}<span class="mtl">共通</span>${all.map(tab).join("")}</nav><div class="mpane">${cur.html}</div>`;
+  const R = DEMO ? "?demo" : "";
+  const go = `<div class="mgo"><span class="note">作業員・業者・現場・元請はみんなで共有するマスタです：</span><a class="btnlink" href="../../meibo/${R}">作業員（名簿）</a><a class="btnlink" href="../../master/${R}#gaichu">業者（マスター）</a><a class="btnlink" href="../../master/${R}#genba">現場・元請（マスター）</a></div>`;
+  $("masterBody").innerHTML = go + `<nav class="mtabs">${mine.length ? `<span class="mtl">${esc(siteLabel(s))}</span>${mine.map(tab).join("")}<span class="mts"></span>` : ""}<span class="mtl">共通</span>${all.map(tab).join("")}</nav><div class="mpane">${cur.html}</div>`;
   if ($("mSiteQ")) { $("mSiteQ").value = SITEQ; if ([...$("mSiteG").options].some(o => o.value === SITEG)) $("mSiteG").value = SITEG; else SITEG = ""; filterSites(); }
   if (window.TableSel) TableSel.refresh($("masterBody"));
 }
