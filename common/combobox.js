@@ -99,7 +99,7 @@ window.HX = window.HX || {};
       input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
       input.setAttribute("aria-haspopup", "listbox"); input.setAttribute("aria-controls", popup.id); input.setAttribute("aria-expanded", "false");
       button.setAttribute("aria-controls", popup.id);
-      const x = {input,wrap,button,popup,listId,values:[],index:-1}; fields.set(input,x);
+      const x = {input,wrap,button,popup,listId,values:[],index:-1}; fields.set(input,x); fields.set(button,x);
       button.disabled = input.disabled || input.readOnly;
       input.addEventListener("focus", () => { if (!picking) open(x); });
       input.addEventListener("click", () => { if (!picking) open(x); });
@@ -119,7 +119,7 @@ window.HX = window.HX || {};
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "F4") {
       e.preventDefault(); e.stopImmediatePropagation();
       if (active !== x || e.altKey || e.key === "F4") open(x);
-      else if(x.values.length) mark(x, (x.index + (e.key === "ArrowUp" ? -1 : 1) + x.values.length) % x.values.length);
+      else if(x.values.length) mark(x, x.index < 0 ? (e.key === "ArrowUp" ? x.values.length - 1 : 0) : (x.index + (e.key === "ArrowUp" ? -1 : 1) + x.values.length) % x.values.length);
     } else if(active === x && e.key === "Enter") { e.preventDefault();e.stopImmediatePropagation();pick(x,x.index); }
     else if(active === x && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     else if(active === x && e.key === "Tab") close();
