@@ -1,0 +1,10 @@
+/* 入力済みでも全候補を開ける共通入力欄 */
+.hx-combo-field{display:inline-flex;align-items:stretch;position:relative;width:100%;max-width:100%;min-width:0;vertical-align:middle;box-sizing:border-box}
+.hx-combo-field input{flex:1 1 auto;min-width:0!important;width:100%;box-sizing:border-box;border-top-right-radius:0!important;border-bottom-right-radius:0!important}
+.hx-combo-field>.hx-combo-toggle{flex:none;width:32px;min-width:32px;padding:0!important;border:1px solid #9aa8b8;border-left:0;background:#f3f6fa;color:#1f3a5f;border-radius:0 3px 3px 0;font:inherit;cursor:pointer;touch-action:manipulation}
+.hx-combo-field>.hx-combo-toggle:focus-visible{outline:2px solid #1f6feb;outline-offset:-3px}
+.hx-combo-popup{position:fixed;inset:auto;margin:0;padding:3px;border:1px solid #9aa8b8;border-radius:5px;background:white;color:#172b40;box-shadow:0 3px 12px #0003;z-index:10000;overflow:auto;overscroll-behavior:contain;font:14px/1.5 system-ui,"Yu Gothic UI",sans-serif;box-sizing:border-box}
+.hx-combo-popup [role=option]{padding:7px 10px;border-radius:3px;white-space:normal;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
+.hx-combo-popup [role=option]:hover,.hx-combo-popup [role=option].on{background:#e5f0fb;color:#143c65}
+.hx-combo-empty{padding:8px 10px;color:#5d6b7a;white-space:normal}
+@media print{.hx-combo-toggle,.hx-combo-popup{display:none!important}}
