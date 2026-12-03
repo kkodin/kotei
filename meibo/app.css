@@ -47,3 +47,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 @media (max-width: 600px) { #dlgBody .row { grid-template-columns: 1fr; } main { padding: 10px 12px 40px; } }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
+/* 作業員名簿（施工体制台帳）の項目（2026-12-04） */
+#dlgBody details.more { border: 1px solid #dde; border-radius: 6px; padding: 6px 10px; display: grid; gap: 8px; }
+#dlgBody details.more[open] { display: grid; }
+#dlgBody details.more summary { cursor: pointer; font-size: 13px; color: var(--mut); }
+#dlgBody textarea { font: inherit; width: 100%; box-sizing: border-box; }
+#co { margin-right: 6px; }

@@ -51,6 +51,7 @@ function shown() {
     else if (S.f === "fix") { if (!(p.直した.length || p.追加)) return false; }
     else if (S.f !== "all" && p.区分 !== S.f) return false;
     if (q && ![p.名前, p.ふりがな, p.会社, p.職種].some(v => HX.nameKey(v).toLowerCase().includes(q))) return false;
+    if (S.co && (S.co === "（社員・従業員）" ? p.区分 === "外注" : (p.会社 || "") !== S.co)) return false;   // 業者ごと（2026-12-04 ユーザー）
     return true;
   });
 }
@@ -59,6 +60,9 @@ function render() {
   const diffs = (S.base && S.base.違い) || [];
   $("diffs").hidden = !diffs.length;
   $("diffs").innerHTML = diffs.length ? `<b>2つの名簿（配置表の名簿・作業員名簿）に違いがあります：${diffs.length}件</b>　名前を押して確かめ、必要なら直してください。<ul>${diffs.map(d => `<li><a href="#" data-n="${esc(d.名前)}">${esc(d.名前)}</a>：${esc(d.内容)}</li>`).join("")}</ul>` : "";
+  // 業者で絞る：自社（社員・従業員）＋名簿に出てくる外注の会社
+  const cos = [...new Set(S.list.filter(p => p.区分 === "外注" && p.会社).map(p => p.会社))].sort((a, b) => a.localeCompare(b, "ja"));
+  $("co").innerHTML = `<option value="">業者：すべて</option><option${S.co === "（社員・従業員）" ? " selected" : ""}>（社員・従業員）</option>` + cos.map(c => `<option${c === S.co ? " selected" : ""}>${esc(c)}</option>`).join("");
   const rows = shown(), now = ym(new Date()), dk = new Set(diffs.map(d => HX.nameKey(d.名前)));
   if (S.base) $("info").textContent = `${rows.length}人を表示（全部で ${S.list.length}人）。名簿の元：${S.base.作成 || ""} に作ったもの。行を押すと直せます。`;
   $("tbl").tBodies[0].innerHTML = rows.map(p => {
@@ -83,6 +87,15 @@ function edit(k) {
       <label>区分<select name="区分">${opt(["社員", "従業員", "外注"], v.区分)}</select></label></div>
     <div class="row"><label>会社（外注のとき）<input name="会社" value="${esc(v.会社)}"></label>
       <label>職種<input name="職種" value="${esc(v.職種)}"></label></div>
+    <details class="more"${HX.PEOPLE_MORE.some(c => v[c]) ? " open" : ""}><summary>作業員名簿（施工体制台帳）の項目</summary>
+      <div class="row"><label>会社のふりがな<input name="会社ふりがな" value="${esc(v.会社ふりがな || "")}"></label>
+        <label>生年月日<input name="生年月日" type="date" value="${esc(v.生年月日 || "")}"></label></div>
+      <div class="row"><label>経験年数（年）<input name="経験年数" type="number" min="0" step="0.1" value="${esc(v.経験年数 || "")}"></label>
+        <label>健康診断の受診日<input name="健康診断受診日" type="date" value="${esc(v.健康診断受診日 || "")}"></label></div>
+      <label>免許<textarea name="免許" rows="2">${esc(v.免許 || "")}</textarea></label>
+      <label>技能講習<textarea name="技能講習" rows="2">${esc(v.技能講習 || "")}</textarea></label>
+      <label>特別安全教育<textarea name="特別安全教育" rows="2">${esc(v.特別安全教育 || "")}</textarea></label>
+    </details>
     <div class="row"><label>最後の月（辞めた人。次の月から候補に出さない。前の記録はそのまま）<input name="最後の月" type="month" value="${esc(v.最後の月 || "")}"></label>
       <label>メモ<input name="メモ" value="${esc(p && p.メモ || "")}"></label></div>
     ${isNew ? "" : `<label class="chk"><input type="checkbox" name="外す" ${p.外す ? "checked" : ""}> 名簿から外す（間違って入った人など。どの月にも出さない）</label>`}
@@ -105,7 +118,7 @@ function edit(k) {
     }
     const nk = isNew ? HX.nameKey(name) : k, ref = b || {};
     const ent = { ...(S.fix.人[nk] || {}) };
-    for (const c of ["名前", "ふりがな", "区分", "会社", "職種"]) { const x = c === "名前" ? name : val(c); if (isNew || x !== (ref[c] || "")) ent[c] = x; else delete ent[c]; }
+    for (const c of ["名前", "ふりがな", "区分", "会社", "職種", ...HX.PEOPLE_MORE]) { const x = c === "名前" ? name : val(c); if (isNew || x !== (ref[c] || "")) ent[c] = x; else delete ent[c]; }
     const last = val("最後の月"), lastChanged = last !== ((p && p.最後の月) || "");
     if (lastChanged) ent.最後の月 = last;
     if (fd.get("外す")) ent.外す = true; else delete ent.外す;
@@ -158,6 +171,7 @@ async function start() {
   $("app").hidden = false;
   $("tabs").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = b.dataset.f; $("tabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); render(); };
   $("q").oninput = e => { S.q = e.target.value; render(); };
+  $("co").onchange = e => { S.co = e.target.value; render(); };
   $("bAdd").onclick = () => edit(null);
   $("tbl").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
   $("diffs").onclick = e => { const a = e.target.closest("[data-n]"); if (!a) return; e.preventDefault(); edit(HX.nameKey(a.dataset.n)); };

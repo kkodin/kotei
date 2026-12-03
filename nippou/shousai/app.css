@@ -559,3 +559,12 @@ table.ed td.tsel { background: #d6e6fb !important; }
 table.ed td.tsel input, table.ed td.tsel select, table.ed td.tsel textarea { background: transparent !important; }
 .tsel-multi table.ed td.tsel-a { outline: 2px solid #1f6fd1; outline-offset: -2px; }
 .tsel-multi table.ed td.tsel { user-select: none; }
+/* 現場一覧（現場マスタの項目。横に長いので枠の中で横に動かす） */
+.site-table { max-width: 100%; overflow: auto; overscroll-behavior: contain; }
+table.ed.sites td { white-space: nowrap; }
+table.ed.sites td input[type=date] { width: 125px; }
+/* 共有の名簿（2026-12-04） */
+.shared { display: inline-block; margin-left: 3px; padding: 0 4px; border-radius: 3px; background: #2e6b4f; color: #fff; font-size: 10px; line-height: 15px; vertical-align: middle; }
+td.wname { white-space: nowrap; }
+td.wname input { width: calc(100% - 22px) !important; min-width: 90px; }
+a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--head); border-radius: 3px; color: var(--head); background: #fff; text-decoration: none; font-size: 12px; }
