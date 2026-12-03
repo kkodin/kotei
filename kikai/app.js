@@ -502,11 +502,20 @@ function noKotei(v, from = "") {
   for (let k = v.開始 > from ? v.開始 : from; k <= v.終了; k = dayAdd(k, 1)) if (works(v, k) && ktWorks(v.現場, v.区分, k) === false) out.push(k);
   return out;
 }
+/* 反対の区分の工程がある日を案内する。工程自体が無い日は日付を案内する。 */
+function koteiNote(r, days) {
+  const other = r.区分 === "夜" ? "昼" : "夜";
+  const opposite = days.filter(k => ktWorks(r.現場, other, k));
+  if (!opposite.length) return "予約の日付を確認してください。";
+  const prefix = opposite.length === days.length ? "" : spanText(opposite.slice()) + "は";
+  const rest = opposite.length === days.length ? "" : " 残りの日は予約の日付を確認してください。";
+  return `${prefix}${other}の工程があります。予約の昼・夜を確認してください。${rest}`;
+}
 /* 入れる前の確認：工程の無い日（直す前から工程の無い日だった日は聞かない）。true＝入れてよい */
 function koteiOk(v, before) {
   let ds = noKotei(v); if (!ds.length) return true;
   if (before) { const old = new Set(before.現場 === v.現場 && before.区分 === v.区分 ? noKotei(before) : []); ds = ds.filter(k => !old.has(k)); if (!ds.length) return true; }
-  return confirm(`⚠ 工程表では、「${v.現場}」の${v.区分}の工程が無い日です：\n${spanText(ds.slice())}\n\n入れる日付を間違えていませんか？\n\n［OK］このまま入れる　［キャンセル］入れない（日付を直す）`);
+  return confirm(`⚠ 工程表では、「${v.現場}」の${v.区分}の工程が無い日です：\n${spanText(ds.slice())}\n\n${koteiNote(v, ds)}\n\n［OK］このまま入れる　［キャンセル］予約を直す`);
 }
 /* 工程に無い日に残っている、これからの機械の予定 → [{ r, ds }] */
 function koteiIssues() {
@@ -514,15 +523,12 @@ function koteiIssues() {
   const t = todayKey();
   return D.予約.filter(r => r.終了 >= t).map(r => ({ r, ds: noKotei(r, t) })).filter(x => x.ds.length);
 }
-/* 工程外の吹き出し（2026-11-30 ユーザー：札でなく、吹き出しに引き出し線を付けて工程外の日を指す）。
-   表に見えている工程外の日のかたまりの最初の日の上（いちばん上の段なら下）に出し、矢印でその日を指す。押すと一覧 */
-function nkCallout(r, from, N, dw, rh, top) {
-  const set = NKD[r.id]; if (!set) return "";
-  const to = dayAdd(from, N - 1), ds = [...set].filter(k => k >= from && k <= to).sort(); if (!ds.length) return "";
-  const x = dayDiff(from, ds[0]) * dw + dw / 2, up = top >= rh;   // 上に出す余地が無ければ下
-  return `<div class="nkc${up ? "" : " dn"}" data-nk="${r.id}" style="left:${Math.max(0, x - 12)}px;top:${up ? top - rh + 1 : top + rh - 3}px;--ax:${Math.min(12, x)}px"
-    title="${esc(mLabel(machine(r.機械)) + "（" + r.区分 + "）：工程表で工程が無い日 " + spanText([...set]))}
-押すと一覧">⚠ 工程外 ${esc(spanText([...set]))}</div>`;
+function nkCallout(r, mark) {
+  if (!mark) return "";
+  const dates = [...NKD[r.id]], note = koteiNote(r, dates);
+  return `<div class="nkc" data-nk="${r.id}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"
+    title="${esc(mLabel(machine(r.機械)) + "（" + r.区分 + "）：工程外 " + spanText(dates) + "\n" + note)}"
+    ><span>${esc(mark.label)}</span></div>`;
 }
 let NK = new Set(), NKD = {};   // NKD＝予約 id → 工程の無い日の Set（線のその日に黄色の斜線。2026-11-30 ユーザー：札が線の頭にあり 12/7 が悪いように見えた）
 function showNk() {
@@ -534,9 +540,9 @@ function showNk() {
 function openNk() {
   const L = koteiIssues(), box = $("nkBox");
   if (!L.length) { box.hidden = true; return; }
-  box.innerHTML = `<div class="mfh"><b>⚠ 工程に無い日の機械の予定（${L.length}件）</b><span class="note">工程表で工程が無い日に、機械の予定が入っています。日付を確かめて直してください。</span><button type="button" class="sub" data-x>閉じる</button></div>
+  box.innerHTML = `<div class="mfh"><b>⚠ 工程に無い日の機械の予定（${L.length}件）</b><span class="note">予約と同じ昼・夜の区分に工程が無い日です。</span><button type="button" class="sub" data-x>閉じる</button></div>
     <table class="t">` + L.sort((a, b) => a.ds[0] < b.ds[0] ? -1 : 1).map(x => `<tr><td><b>${esc(x.r.現場)}</b></td><td>${esc(mLabel(machine(x.r.機械)))}（${x.r.区分}）</td>
-      <td>予約 ${md(x.r.開始)}〜${md(x.r.終了)}<br><span class="w">工程が無い日：${esc(spanText(x.ds.slice()))}</span></td>
+      <td>予約 ${md(x.r.開始)}〜${md(x.r.終了)}<br><span class="w">工程が無い日（${x.r.区分}）：${esc(spanText(x.ds.slice()))}</span><br>${esc(koteiNote(x.r, x.ds))}</td>
       <td><button type="button" class="sub" data-see="${x.r.id}">表で見る</button> <button type="button" data-off="${x.r.id}" title="工程が無い日を、この予約の使わない日（休み）にします">この日を使わない日にする</button></td></tr>`).join("") + `</table>`;
   box.hidden = false;
   const r = $("nkN").getBoundingClientRect();
@@ -560,7 +566,7 @@ $("nkBox").addEventListener("click", e => {
   if (!ds.length || !confirm(`「${r.現場}」${mLabel(machine(r.機械))}（${r.区分}）の\n${spanText(ds.slice())}\nを使わない日にします。よろしいですか？`)) return;
   commit(d => { const x = d.予約.find(y => y.id === id); if (!x) return; ds.forEach(k => { if (planned(x, k)) togglePlan(x, k); }); trimDays(x); stamp(x); });
 });
-document.addEventListener("pointerdown", e => { if (!$("nkBox").hidden && !e.target.closest("#nkBox, #nkN")) $("nkBox").hidden = true; });
+document.addEventListener("pointerdown", e => { if (!$("nkBox").hidden && !e.target.closest("#nkBox, #nkN, .nkc")) $("nkBox").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("nkBox").hidden) $("nkBox").hidden = true; });
 /* 工程データを読む（変わったファイルだけ読み直す）。読めない人（共有されていない等）は、この機能を使わないだけ */
 async function loadKotei() {
@@ -648,6 +654,40 @@ function laneRows(list) {
   return { n: Math.max(1, rows.length), at };
 }
 
+/* 予約の各段の上に警告専用の場所を確保する。横に重なる警告は別の段へ置く。 */
+function nkLayout(list, layout, from, to, dw, rh, wishGap) {
+  const rows = Array.from({ length: layout.n }, () => []);
+  const marks = new Map(), top = [], chartWidth = (dayDiff(from, to) + 1) * dw;
+  for (const r of list) {
+    const days = [...(NKD[r.id] || [])].filter(k => k >= from && k <= to);
+    if (!days.length) continue;
+    const x = (dayDiff(from, days[0]) + .5) * dw;
+    const other = r.区分 === "夜" ? "昼" : "夜";
+    const label = days.every(k => ktWorks(r.現場, other, k))
+      ? `⚠ ${other}の工程あり ${spanText(days)}`
+      : `⚠ 工程外 ${spanText(days)}`;
+    const width = Math.min(chartWidth, Math.ceil((label.length * 12 + 16) * rh / 22));
+    const left = Math.max(0, Math.min(x - 12, chartWidth - width));
+    rows[layout.at[r.id]].push({ id: r.id, x, label, left, width });
+  }
+  let H = 0;
+  rows.forEach((items, i) => {
+    H += wishGap[i] || 0;
+    const ends = [];
+    items.sort((a, b) => a.left - b.left).forEach(mark => {
+      let j = ends.findIndex(end => end + 4 <= mark.left);
+      if (j === -1) j = ends.length;
+      ends[j] = mark.left + mark.width;
+      mark.top = H + j * rh + 1;
+      marks.set(mark.id, mark);
+    });
+    H += ends.length * rh;
+    top.push(H);
+    H += rh;
+  });
+  return { top, marks, H };
+}
+
 /* 行＝現場（2026-11-30 ユーザー：機械が行で現場の棒 ⇔ 現場が行で、その現場で使う機械名が棒。上の帯の「行」で切り替え）
    表示の期間に予約のある現場だけ出す。種類（現場・置場・整備）ごとにまとめ、見出しでたためる（S.fold の "§現場" など）。現場の中はコード順。
    分類・機械名で絞る・使わない機械も は、ここでも機械の絞りとして効く。同じ時期に使う機械は下の段へ（昼・夜も別の段）。
@@ -684,25 +724,27 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
     const byLn = {}, lv = {}, gap = {};
     ws.forEach(w => { const r = wRes(w); (byLn[r ? L.at[r.id] : 0] ||= []).push(w); });
     Object.entries(byLn).forEach(([i, a]) => { const W = wishLevels(a, from, dw, true); Object.assign(lv, W.lv); gap[i] = W.n * WO(); });
-    const lnTop = []; let H = 0;
-    for (let i = 0; i <= L.n; i++) { H += gap[i] || 0; lnTop[i] = H; H += rh; }   // L.n 番目＝いちばん下の空き行
-    const off = 0;
+    const K = nkLayout(list, L, from, to, dw, rh, gap);
+    const lnTop = K.top, addTop = K.H, H = addTop + rh;   // いちばん下の空き行
     const sub = [st.コード, st.元請].filter(Boolean).join("　");
     h.push(`<div class="mach site" data-site="${esc(n)}"><div class="mh">
       <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台")}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span>${st.既定区分 ? `<span class="sp2 dk${st.既定区分 === "夜" ? " n" : ""}" title="予約を入れるとき最初に押されている昼・夜（右クリックで変えられます）">既定 ${st.既定区分 === "夜" ? "☾夜" : "☀昼"}</span>` : ""}</div>
       <div class="lks"><div class="lk" style="height:${H}px" title="この期間に使う機械の数">${nM}台</div></div>
-    </div><div class="lanes"><div class="cells scells" data-site="${esc(n)}" data-off="${off}" style="width:${N * dw}px;height:${H}px">` +
+    </div><div class="lanes"><div class="cells scells" data-site="${esc(n)}" data-row-tops="${[...lnTop, addTop].join(",")}" style="width:${N * dw}px;height:${H}px">` +
       /* いちばん下に空き行を1つ（2026-11-30 ユーザー：機械の入っている日には線を引けない → 下の空き行をなぞって機械を足す。足すと、またその下に空き行） */
-      `<div class="addrow" style="top:${lnTop[L.n]}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
+      `<div class="addrow" style="top:${addTop}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
     /* 昼夜（2026-11-30 ユーザー：同じ機械を昼も夜も使う現場は、持ち帰りを忘れないように印）＝同じ現場・同じ機械の、もう一方の区分の予約と同じ日に使う */
     const dnSet = new Set();
     list.forEach(r => list.forEach(o => { if (o.機械 === r.機械 && o.区分 !== r.区分 && overlap(o, r)) {
       for (let k = (r.開始 > o.開始 ? r.開始 : o.開始), e = (r.終了 < o.終了 ? r.終了 : o.終了); k <= e; k = dayAdd(k, 1)) if (works(r, k) && works(o, k)) { dnSet.add(r.id); break; } } }));
-    list.forEach(r => h.push(barHtml(r, from, N, dw, rh, 0, bad.has(r.id), lnTop[L.at[r.id]], true, dnSet.has(r.id))));
+    list.forEach(r => {
+      const mark = K.marks.get(r.id);
+      h.push(barHtml(r, from, N, dw, lnTop[L.at[r.id]], bad.has(r.id), true, dnSet.has(r.id)), nkCallout(r, mark));
+    });
     cmtsOf(null, null, n, from, N).forEach(c => { const r = cmtRes(c, list); if (r) h.push(cmtHtml(c, from, dw, lnTop[L.at[r.id]] + 2)); });
     /* 点線の帯はその機械の棒の段、印はそのすぐ上（空けた所） */
     ws.forEach(w => { const r = wRes(w), i = r ? L.at[r.id] : 0;
-      h.push(wishHtml(w, from, N, dw, 0, { top: lnTop[i], who: true, lv: lv[w.id], pt: lnTop[i] - (gap[i] || 0) })); });
+      h.push(wishHtml(w, from, N, dw, 0, { top: lnTop[i], who: true, lv: lv[w.id], pt: (i ? lnTop[i - 1] + rh : 0) })); });
     h.push(`</div></div></div>`);
   });
 }
@@ -823,7 +865,8 @@ function renderChart() {
     /* 使いたい（申し入れ）のある行は、上に吹き出しの印の分だけ高くする（WO） */
     const lanes = ["昼", "夜"].map(k => { const list = byLane[m.id + "|" + k] || [], ws = wishByLane[m.id + "|" + k] || [];
       const W = wishLevels(ws, from, dw, false);
-      return { k, list, ws, off: W.n * WO(), lv: W.lv, ...laneRows(list) }; });
+      const off = W.n * WO(), layout = laneRows(list);
+      return { k, list, ws, off, lv: W.lv, ...layout, ...nkLayout(list, layout, from, to, dw, rh, [off]) }; });
     /* 稼働率（表示の期間の平日のうち、どちらかの区分で現場にいる日） */
     let wd = 0, used = 0; const idle = [];
     const mine = lanes[0].list.concat(lanes[1].list);
@@ -839,22 +882,25 @@ function renderChart() {
       <div class="mname" title="${esc(mLabel(m) + (m.メモ ? "\n" + m.メモ : "") + "\n稼働 " + used + "日／平日 " + wd + "日")}">
         <b>${esc(m.名前)}</b>${(m.台数 || 1) > 1 ? `<span class="cnt">在庫 ${m.台数}台</span>` : ""}<span class="sp2">${esc(m.規格 || "")}${m.メモ ? "　" + esc(m.メモ) : ""}</span>
         <span class="rate${rate < 50 ? " low" : ""}"><i><s style="width:${rate}%"></s></i>${rate}%</span></div>
-      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : " d"}" style="height:${l.n * rh + l.off}px;padding-top:${l.off}px" title="${l.k === "夜" ? "夜の行" : "昼の行"}"><i>${l.k === "夜" ? "☾" : "☀"}</i>${l.k}</div>`).join("")}</div>
+      <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : " d"}" style="height:${l.H}px;padding-top:${l.off}px" title="${l.k === "夜" ? "夜の行" : "昼の行"}"><i>${l.k === "夜" ? "☾" : "☀"}</i>${l.k}</div>`).join("")}</div>
     </div><div class="lanes">`);
     lanes.forEach(l => {
-      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.n * rh + l.off}px">`);
+      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off || l.marks.size ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.H}px">`);
       if (l.k === "昼" && S.idle) {
         /* 遊んでいる平日（続いた日はまとめて1つ） */
         const set = new Set(idle);
         for (let i = 0; i < N; i++) {
           if (!set.has(days[i])) continue;
           let e = i; while (e + 1 < N && set.has(days[e + 1])) e++;
-          h.push(`<div class="idle${days[e] < today ? " past" : ""}" style="left:${i * dw}px;width:${(e - i + 1) * dw}px;top:${l.off + 1}px;height:${l.n * rh - 2}px"></div>`);
+          h.push(`<div class="idle${days[e] < today ? " past" : ""}" style="left:${i * dw}px;width:${(e - i + 1) * dw}px;top:${l.off + 1}px;height:${l.H - l.off - 2}px"></div>`);
           i = e;
         }
       }
-      l.list.forEach(r => h.push(barHtml(r, from, N, dw, rh, l.at[r.id], bad.has(r.id), l.off)));
-      cmtsOf(m.id, l.k, null, from, N).forEach(c => { const r = cmtRes(c, l.list); h.push(cmtHtml(c, from, dw, r ? l.at[r.id] * rh + 2 + l.off : l.off + 2)); });
+      l.list.forEach(r => {
+        const mark = l.marks.get(r.id);
+        h.push(barHtml(r, from, N, dw, l.top[l.at[r.id]], bad.has(r.id)), nkCallout(r, mark));
+      });
+      cmtsOf(m.id, l.k, null, from, N).forEach(c => { const r = cmtRes(c, l.list); h.push(cmtHtml(c, from, dw, l.top[r ? l.at[r.id] : 0] + 2)); });
       l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off, { lv: l.lv[w.id] })));
       h.push(`</div>`);
     });
@@ -872,7 +918,7 @@ function renderChart() {
 }
 
 const DAY_C = "#ef7d1a", NIGHT_C = "#2b3f86";
-function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false, dn = false) {   // dn＝同じ現場で同じ機械を昼も夜も使う（行＝現場）
+function barHtml(r, from, N, dw, top, conf, bySite = false, dn = false) {   // dn＝同じ現場で同じ機械を昼も夜も使う（行＝現場）
   const s = Math.max(0, dayDiff(from, r.開始)), e = Math.min(N - 1, dayDiff(from, r.終了));
   const st = siteOf(r.現場), color = bySite ? (r.区分 === "夜" ? NIGHT_C : DAY_C) : st.色 || "#8a96a3";   // 行＝機械は現場の色、行＝現場は 昼＝オレンジ・夜＝紺（2026-11-30 ユーザー）
   const gaps = [], g = [];
@@ -897,8 +943,8 @@ function barHtml(r, from, N, dw, rh, row, conf, off = 0, bySite = false, dn = fa
   if (S.sel === r.id) cls.push("sel");
   if (S.focus && r.現場 !== S.focus) cls.push("dim");
   const what = bySite ? (r.区分 === "夜" ? "☾" : "") + esc(mLabel(machine(r.機械))) : esc(r.現場);   // 行＝現場のときは棒に機械名（夜は ☾）
-  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${row * rh + 2 + off}px;background-color:${color};--c:${color}">` +
-    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>` + nkCallout(r, from, N, dw, rh, row * rh + 2 + off);
+  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${top + 2}px;background-color:${color};--c:${color}">` +
+    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
 }
 /* 線の字（2026-10-28 ユーザー）
    ①線の開始日が画面の左（機械名の列の下）に隠れているときは、字を見えている所まで右へ逃がす（スクロールのたびに labelShift）。
@@ -1032,8 +1078,9 @@ function dragMove(x, y, sameM = false) {
     let g = drag.cells.querySelector(".ghost");
     if (!g) { g = document.createElement("div"); g.className = "ghost"; drag.cells.appendChild(g); }
     const a = Math.min(drag.d0, di), b = Math.max(drag.d0, di), days = rangeDays();
-    const so = drag.cells.dataset.off;   // 行＝現場：押した段に出す（空き行など）
-    const gt = so == null ? 2 : Math.max(0, Math.floor((drag.y0 - drag.cells.getBoundingClientRect().top - +so) / RH())) * RH() + +so + 2;
+    const tops = drag.cells.dataset.rowTops?.split(",").map(Number);
+    const y = drag.y0 - drag.cells.getBoundingClientRect().top;
+    const gt = tops ? (tops.find(top => y < top + RH()) ?? tops[tops.length - 1]) + 2 : 2;
     g.style.left = a * dw + "px"; g.style.width = (b - a + 1) * dw + "px"; g.style.top = gt + "px";
     g.textContent = (drag.cells.dataset.site != null ? drag.cells.dataset.site : (drag.lane.k === "夜" ? "☾夜 " : "☀昼 ") + (S.paint || "")) + " " + md(days[a]) + "〜" + md(days[b]);
     g.classList.toggle("n", drag.lane.k === "夜");
