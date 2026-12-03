@@ -526,3 +526,17 @@ table.smlist tr:not(.has) td { color: #999; }
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
 
 .xllist .xllist-items [data-i] { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; min-height: 30px; height: auto; }
+
+/* 1人分の登録カードと後から直す名簿の表 */
+#dWorker{width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
+#dWorker .dhead{flex-wrap:wrap;gap:6px;touch-action:none}
+#dWorker .dhead h3{flex:1 1 190px}
+#dWorker .dbody{max-height:70vh;overflow:auto;overscroll-behavior:contain}
+.worker-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.worker-fields label{display:grid;gap:4px;min-width:0}
+.worker-fields input,.worker-fields textarea{font:inherit;width:100%;box-sizing:border-box;min-width:0;padding:7px;border:1px solid #9aa8b8;border-radius:3px}
+.worker-table{max-width:100%;overflow:auto;overscroll-behavior:contain}
+.worker-table table{min-width:2100px}
+.worker-table td input,.worker-table td textarea{min-width:100px;font:inherit;width:100%;box-sizing:border-box}
+.worker-table td .note{display:block}
+@media(max-width:540px){.worker-fields{grid-template-columns:1fr}#dWorker .dhead button{font-size:12px;padding:5px}#dWorker .dbody{max-height:65vh}}

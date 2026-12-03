@@ -908,15 +908,15 @@ function colWords(key, c, row) {
     const want = loose(row[12]), pool = new Set();
     s.作業員.forEach(w => w.名前 && pool.add(masterName(w.名前)));
     DB.現場.forEach(x => (x.作業員 || []).forEach(w => w.名前 && pool.add(masterName(w.名前))));
-    MS.社員.forEach(n => n && pool.add(n)); MS.従業員.forEach(n => n && pool.add(n)); MS.外注業者.forEach(n => n && pool.add(n));
+    MS.社員.forEach(n => n && pool.add(n)); MS.従業員.forEach(n => n && pool.add(n)); /* 外注業者は会社欄で選ぶ */
     for (const dd of Object.values(s.日)) (dd[ARR[key]] || []).forEach(r => r && r[0] && pool.add(r[0]));
-    return [...pool].filter(n => loose(companyOf(n, s) || "") === want).sort((a, b) => a.localeCompare(b, "ja"));
+    return [...pool].filter(n => isWorkerName(n) && loose(companyOf(n, s) || "") === want).sort((a, b) => a.localeCompare(b, "ja"));
   }
   const cnt = new Map(), add = (v, w = 1) => { if (v) cnt.set(v, (cnt.get(v) || 0) + w); };
   if (key === "dn" && c === 0) {
     // マスタ（配置表の名簿：社員・従業員・外注業者）＋この現場で使った人。名前の書き方はマスタにそろえる
     s.作業員.forEach(w => add(masterName(w.名前), 100));
-    MS.社員.forEach(n => add(n, 60)); MS.従業員.forEach(n => add(n, 60)); MS.外注業者.forEach(n => add(n, 20));
+    MS.社員.forEach(n => add(n, 60)); MS.従業員.forEach(n => add(n, 60)); /* 会社名は人の候補に入れない */
   }
   if ((key === "dn" && c === 3) || (key === "up" && c === 0)) siteKou(s).forEach(k => add(k, 50));
   if (key === "dn" && c === 5) { s.機材.forEach(m => add(m.名前, 100)); MS.機械.forEach(m => add(m.名前, 50)); }
@@ -936,14 +936,14 @@ function colWords(key, c, row) {
     if (c === 10) owners(s).forEach(x => add(x, 100));   // 所有者（カードの持ち主）
     if (c === 2) (s.単価 || []).forEach(p => { if (p.分類 === "高速代" && p.名前) add(p.名前, 100); });
     if (c === 5) companies(s).forEach(x => add(x, 100));
-    if (c === 6) { s.作業員.forEach(w => add(masterName(w.名前), 100)); MS.社員.forEach(n => add(n, 60)); MS.従業員.forEach(n => add(n, 60)); MS.外注業者.forEach(n => add(n, 20)); }
+    if (c === 6) { s.作業員.forEach(w => add(masterName(w.名前), 100)); MS.社員.forEach(n => add(n, 60)); MS.従業員.forEach(n => add(n, 60)); /* 会社名は人の候補に入れない */ }
     if (c === 7) { (MS.自社車両 || []).forEach(v => add(v.車両名, 80)); s.機材.forEach(m => add(m.名前, 50)); MS.機械.forEach(m => add(m.名前, 30)); }
     if (c === 8) { const rw = row || {}; (MS.自社車両 || []).filter(v => !rw[7] || loose(v.車両名) === loose(rw[7])).forEach(v => add(v.車番, 80)); }   // 車番：その行の車両名の自社車両（無ければ全部）
   }
   if (key === "dn" && (c === 1 || c === 2)) [s.始業, s.終業, "8:00", "17:00", "18:00", "19:00", "20:00"].forEach(t => add(t, 1));
   if (key === "up" && c === 2) countByShoku(day()).forEach(([k, n]) => add(n + "名", 100));
   for (const dd of Object.values(s.日)) (dd[ARR[key]] || []).forEach(r => r && add(r[c]));
-  return [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 60);
+  return [...cnt.entries()].filter(([n]) => (key === "dn" && c === 0) || (key === "car" && c === 6) ? isWorkerName(n) : true).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 60);
 }
 
 /* ================= 画面：日報 ================= */
@@ -1686,7 +1686,15 @@ const GRAPH = "https://graph.microsoft.com/v1.0";
 let msalApp = null;
 // 名前を比べる形（空白・全角半角・株式会社／(株) のちがいを無視）
 const nk = s => String(s ?? "").normalize("NFKC").replace(/株式会社|\(株\)|有限会社|\(有\)|合同会社|\(同\)/g, "").replace(/[\s　・]/g, "").toLowerCase();
-const people = () => [...MS.社員.map(n => ({ n, k: "社員" })), ...MS.従業員.map(n => ({ n, k: "従業員" })), ...MS.外注業者.map(n => ({ n, k: "外注" }))];
+// 会社の一覧は人の一覧へ混ぜない。既存の日報や名簿の原本は変更しない。
+function isWorkerName(name) {
+  const k = nk(name); if (!k) return false;
+  const companies = [SELF, ...(MS.外注業者 || []), ...(DB.会社一覧 || []), ...DB.現場.flatMap(s => (s.作業員 || []).map(w => w.会社))];
+  if (companies.some(c => c && nk(c) === k)) return false;
+  const last = (MS.退職 || {})[k];
+  return !last || UI.day.slice(0, 7) <= last;
+}
+const people = () => [...MS.社員.map(n => ({ n, k: "社員" })), ...MS.従業員.map(n => ({ n, k: "従業員" }))].filter(p => isWorkerName(p.n));
 const masterName = v => { const k = nk(v); const p = people().find(x => nk(x.n) === k); return p ? p.n : v; };
 function siteMatch(name, m) {
   const a = nk(name); if (!a) return false;
@@ -2709,7 +2717,13 @@ $("masterBody").addEventListener("change", e => {
     if (dsx.sx === "完了") toast(v ? `${siteLabel(x)} を完了にしました（現場を選ぶ一覧の後ろに出ます）` : `${siteLabel(x)} の完了を外しました`);
     return;
   }
-  if ((dsx.sf || dsx.wn || dsx.wk || dsx.wc || dsx.mn || dsx.mk || dsx.mo || dsx.pi != null || dsx.site === UI.site) && !canEdit()) { renderMaster(); return; }
+  if ((dsx.wfield || dsx.sf || dsx.wn || dsx.wk || dsx.wc || dsx.mn || dsx.mk || dsx.mo || dsx.pi != null || dsx.site === UI.site) && !canEdit()) { renderMaster(); return; }
+  if (dsx.wfield) {
+    const w = s.作業員[+dsx.wi]; if (!w || !WORKER_FIELDS.some(([k]) => k === dsx.wfield)) return;
+    const next = { ...w, [dsx.wfield]: t.value.trim() }, error = workerProblem(next);
+    if (error) { toast(error); renderMaster(); return; }
+    w[dsx.wfield] = next[dsx.wfield]; s.設定更新 = now(); save(); renderMaster(); return;
+  }
   if (dsx.gen) { DB.元請.find(x => x.id === dsx.gen).名前 = t.value.trim(); }
   else if (dsx.site) { DB.現場.find(x => x.id === dsx.site).名前 = t.value.trim(); }
   else if (dsx.sf) { let v = t.value.trim(); if (["始業", "終業", "夜始業", "夜終業"].includes(dsx.sf)) v = normTime(v); if (dsx.sf === "締め日") v = Number(han(v)) || 0; s[dsx.sf] = v; t.value = v; }
@@ -3005,31 +3019,108 @@ function rosterHTML(s) {
     <p class="note">日報に出てくる名前の一覧です。会社を選ぶと、次からその人は日報でその会社で入ります。<br>「日報に入れる」で、これまでの日報の会社の欄もこの一覧のとおりにします。</p>
     <div class="btns"><button class="sub small" id="mCompHint">名簿でおすすめを入れる</button><button class="sub small" id="mCompApply">会社を日報に入れる</button><button class="sub small" id="mCompCsvOut">一覧を CSV で出す</button><button class="sub small" id="mCompCsvIn">CSV（名前,会社）を読む</button><input type="file" id="mCompFile" accept=".csv,text/csv" hidden></div>
     <div class="btns rfilt"><span class="note">絞り込み：</span><label>会社 <select id="mRfC">${fOpt(fComp, RF.会社)}</select></label><label>工種 <select id="mRfK">${fOpt(fKou, RF.工種)}</select></label>${RF.会社 || RF.工種 ? `<span class="note">${rows.length}名 / ${all.length}名</span><button class="sub small" id="mRfClr">絞り込みをやめる</button>` : ""}${RS.k ? `<button class="sub small" id="mRsClr">並べ替えを元に戻す</button>` : ""}</div>
-    <table class="ed roster"><tr>${th("名前", "作業員名")}${th("会社", "会社")}${th("工種", "工種（職種）")}${th("日数", "日報の日数")}${th("来た日", "来ていた日")}<th></th></tr>` +
+    <div class="worker-table"><table class="ed roster"><tr>${th("名前", "作業員名")}${th("会社", "会社")}${th("工種", "工種（職種）")}${WORKER_FIELDS.filter(([k]) => !["会社", "名前", "職種"].includes(k)).map(([,l]) => `<th>${esc(l.replace(/（.*$/, ""))}</th>`).join("")}${th("日数", "日報の日数")}${th("来た日", "来ていた日")}<th></th></tr>` +
     rows.map(({ w, i, x }) => `<tr class="${w.会社 ? "" : "nocomp"}"><td><input data-wn="${i}" value="${esc(w.名前)}"></td>` +
       `<td><select data-wc="${i}"><option value="">（未定）</option>${cs.map(c => `<option${c === w.会社 ? " selected" : ""}>${esc(c)}</option>`).join("")}${w.会社 && !cs.includes(w.会社) ? `<option selected>${esc(w.会社)}</option>` : ""}<option value="__new">＋ 新しい会社…</option></select>${hint(w) ? `<span class="note"> 名簿では ${esc(hint(w))}</span>` : ""}</td>` +
-      `<td><input data-wk="${i}" value="${esc(w.職種 || "")}" list="dlShoku" autocomplete="off"></td><td class="r">${x ? x.n + "日" : ""}</td><td class="note">${x ? md(x.a) + "〜" + md(x.b) : ""}</td>` +
+      `<td><input data-wk="${i}" value="${esc(w.職種 || "")}" list="dlShoku" autocomplete="off"></td>${WORKER_FIELDS.filter(([k]) => !["会社", "名前", "職種"].includes(k)).map(([k,,type]) => `<td>${type === "textarea" ? `<textarea data-wfield="${k}" data-wi="${i}" rows="2" aria-label="${esc(w.名前)} ${k}">${esc(w[k] || "")}</textarea>` : `<input data-wfield="${k}" data-wi="${i}" aria-label="${esc(w.名前)} ${k}" type="${type}" value="${esc(w[k] ?? "")}" ${type === "date" ? `max="${ymd(new Date())}"` : ""} ${type === "number" ? 'min="0" step="0.1"' : ""}>`}${k === "健康診断受診日" ? `<span class="note ${workerHealth(w[k]) === "1年を超えています" ? "ng" : ""}">${esc(workerHealth(w[k]))}</span>` : ""}</td>`).join("")}<td class="r">${x ? x.n + "日" : ""}</td><td class="note">${x ? md(x.a) + "〜" + md(x.b) : ""}</td>` +
       `<td class="btn"><button class="sub small danger" data-delw="${i}">消す</button></td></tr>`).join("") +
-    `</table><div class="btns"><button class="small" id="mAddW">＋ 追加（名前・会社・工種）</button></div>
+    `</table></div><div class="btns"><button class="small" id="mAddW">＋ 名前を足す（1人分のカード）</button></div>
     <datalist id="dlShoku">${DB.職種.map(k => `<option value="${esc(k)}">`).join("")}</datalist></div>`;
 }
 // 名前一覧に足す（2026-10-31 ユーザー：追加はフォームで 名前・会社・工種。足した人は一覧の一番下）
-function addWorkerDlg(s, p) {
-  const cs = companies(s), ks = [...new Set([...siteKou(s), ...DB.職種])];
-  editDlg("名前一覧に足す（" + siteLabel(s) + "）", [["名前", "name", p.name || ""], ["会社", "comp", p.comp || "", null, null, cs], ["工種（職種）", "kou", p.kou || "", null, null, ks]], v => {
-    const n = masterName(v.name.trim()); if (!n) { toast("名前を入れてください"); addWorkerDlg(s, v); return; }
-    if (s.作業員.some(w => nk(w.名前) === nk(n))) { toast(`「${n}」はもう一覧にあります`); addWorkerDlg(s, v); return; }
-    const kou = DB.職種別名[v.kou] || v.kou;
-    s.作業員.push({ 名前: n, 会社: v.comp, 職種: kou, 追加: now() });
-    if (v.comp && !(DB.会社一覧 ||= []).some(k => loose(k) === loose(v.comp)) && v.comp !== SELF) { DB.会社一覧.push(v.comp); DB.共通更新 = now(); }
-    if (v.comp) compToDays(s, n, "", v.comp);
-    const newK = kou && !siteKou(s).some(k => loose(k) === loose(kou));
-    if (newK) addSiteKou(s, kou, true);
-    UI.rSort = null; UI.rFilt = null; saveUI();
-    s.設定更新 = now(); save(); renderMaster(); toast(`「${n}」を一覧の一番下に足しました`);
-    if (newK) setTimeout(() => askKouPrice(s, [kou]), 120);
+/* 作業員の登録カード。個人情報は公開コードに埋め込まず、現場の名簿に保存する。 */
+const WORKER_FIELDS = [
+  ["会社", "会社名", "text"], ["会社ふりがな", "会社名のふりがな", "text"],
+  ["名前", "名前", "text"], ["ふりがな", "名前のふりがな", "text"],
+  ["生年月日", "生年月日（任意）", "date"], ["職種", "職種（任意）", "text"],
+  ["経験年数", "経験年数（任意・年）", "number"],
+  ["免許", "免許（任意）", "textarea"], ["技能講習", "技能講習（任意）", "textarea"],
+  ["特別安全教育", "特別安全教育（任意）", "textarea"],
+  ["健康診断受診日", "健康診断受診日（任意）", "date"]
+];
+function workerHealth(date, today = ymd(new Date())) {
+  if (!date) return "未入力";
+  if (date > today) return "未来の日付です";
+  const due = new Date(date + "T12:00:00"); due.setFullYear(due.getFullYear() + 1);
+  return today <= ymd(due) ? "1年以内" : "1年を超えています";
+}
+function workerProblem(w) {
+  const today = ymd(new Date());
+  if (!String(w.名前 || "").trim()) return "名前を入れてください";
+  if (!isWorkerName(w.名前)) return "会社名は名前に登録できません。会社欄に入れてください";
+  if (w.生年月日 && w.生年月日 > today) return "生年月日は今日以前の日付を入れてください";
+  if (w.健康診断受診日 && w.健康診断受診日 > today) return "健康診断受診日は今日以前の日付を入れてください";
+  if (w.経験年数 !== "" && w.経験年数 != null && (!Number.isFinite(Number(w.経験年数)) || Number(w.経験年数) < 0)) return "経験年数は0以上の数で入れてください";
+  return "";
+}
+// 読みは日本語変換中の仮名から補完する。既に手で直した読みは上書きしない。
+// 漢字の貼り付けや読みを通知しない入力方式では、既存名簿の読みか手入力を使う。
+function workerKana(input, output, lookup) {
+  const hira = s => String(s || "").replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  let reading = "", prefix = "", auto = output.value, before = "";
+  input.addEventListener("compositionstart", () => {
+    before = input.value; prefix = output.value; reading = "";
+  });
+  input.addEventListener("compositionupdate", e => {
+    const s = hira(e.data); if (/^[ぁ-ゖー\s・]+$/.test(s)) reading = s;
+  });
+  input.addEventListener("compositionend", () => {
+    if (output.value !== auto && output.value) return;
+    const addedAtEnd = input.value.startsWith(before);
+    if (reading && (addedAtEnd || !before)) {
+      output.value = auto = (addedAtEnd ? prefix : "") + reading;
+    }
+  });
+  input.addEventListener("change", () => {
+    if (output.value && output.value !== auto) return;
+    const known = lookup(input.value);
+    if (known) output.value = auto = known;
+    else if (/^[ぁ-ゖァ-ヶー\s・]+$/.test(input.value)) output.value = auto = hira(input.value);
+    else if (!input.value) output.value = auto = "";
   });
 }
+function workerReading(name, company = false) {
+  for (const x of DB.現場) for (const w of x.作業員 || []) {
+    if (nk(w[company ? "会社" : "名前"]) === nk(name) && w[company ? "会社ふりがな" : "ふりがな"])
+      return w[company ? "会社ふりがな" : "ふりがな"];
+  }
+  return "";
+}
+function addWorkerDlg(s, previous = {}) {
+  if (!canEdit()) return;
+  const p = { 会社: previous.comp || "", 職種: previous.kou || "", ...previous };
+  const d = $("dWorker"), fm = $("workerForm");
+  $("workerTitle").textContent = "名前を足す・1人分のカード";
+  fm.innerHTML = `<p class="note">会社を先に選び、1人ずつ登録します。登録後も会社名と会社のふりがなは残ります。<br>ふりがなは日本語変換中の読みから自動補完します。漢字を貼り付けたときや読みが違うときは手で入れてください。</p><div class="worker-fields">` +
+    WORKER_FIELDS.map(([k, label, type]) => `<label>${esc(label)}${type === "textarea" ? `<textarea name="${k}" rows="2">${esc(p[k] || "")}</textarea>` : `<input name="${k}" type="${type}" value="${esc(p[k] ?? "")}" ${k === "名前" ? "required" : ""} ${type === "date" ? `max="${ymd(new Date())}"` : ""} ${type === "number" ? 'min="0" step="0.1"' : ""} ${k === "会社" ? 'list="workerCompanies"' : k === "職種" ? 'list="workerTrades"' : ""} autocomplete="off">`}</label>`).join("") +
+    `</div><datalist id="workerCompanies">${companies(s).map(c => `<option value="${esc(c)}">`).join("")}</datalist><datalist id="workerTrades">${[...new Set([...siteKou(s), ...DB.職種])].map(c => `<option value="${esc(c)}">`).join("")}</datalist><p id="workerHealth" class="note"></p><p id="workerError" role="alert" class="ng"></p>`;
+  const field = k => fm.elements.namedItem(k);
+  workerKana(field("名前"), field("ふりがな"), n => workerReading(n));
+  workerKana(field("会社"), field("会社ふりがな"), n => workerReading(n, true));
+  const health = () => $("workerHealth").textContent = "健康診断：" + workerHealth(field("健康診断受診日").value);
+  field("健康診断受診日").onchange = health; health();
+  const submit = more => {
+    if (!canEdit() || !fm.reportValidity()) return;
+    const w = Object.fromEntries(WORKER_FIELDS.map(([k]) => [k, field(k).value.trim()]));
+    w.名前 = masterName(w.名前);
+    let error = workerProblem(w);
+    if (!error && s.作業員.some(a => nk(a.名前) === nk(w.名前))) error = `「${w.名前}」はもう一覧にあります`;
+    if (error) { $("workerError").textContent = error; return; }
+    w.職種 = DB.職種別名[w.職種] || w.職種;
+    w.追加 = now(); s.作業員.push(w);
+    if (w.会社 && !(DB.会社一覧 ||= []).some(c => nk(c) === nk(w.会社))) { DB.会社一覧.push(w.会社); DB.共通更新 = now(); }
+    if (w.職種 && !siteKou(s).some(k => loose(k) === loose(w.職種))) addSiteKou(s, w.職種, true);
+    s.設定更新 = now(); UI.rSort = null; UI.rFilt = null; saveUI(); save(); renderMaster(); refreshSheet();
+    closeDlg(d); toast(`「${w.名前}」を登録しました`);
+    if (more) addWorkerDlg(s, { 会社: w.会社, 会社ふりがな: w.会社ふりがな });
+  };
+  $("workerNext").onclick = () => submit(true);
+  $("workerDone").onclick = () => submit(false);
+  fm.onsubmit = e => { e.preventDefault(); submit(true); };
+  d.oncancel = e => { if ([...fm.elements].some(x => x.value && x.name !== "会社" && x.name !== "会社ふりがな") && !confirm("入力途中のカードを閉じますか？")) e.preventDefault(); };
+  openDlg(d); field(p.会社 ? "名前" : "会社").focus();
+}
+
 // 単価の見直しの案内：単価が無い現場は「たたき台を写す」、たたき台から写したまま（単価確認＝false）なら「見直して確認した」を押すまで出す
 function priceNotice(s) {
   const T = DB.単価たたき台, P = s.単価 || [];
