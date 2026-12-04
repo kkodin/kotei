@@ -148,7 +148,10 @@ let store = DEMO ? DemoStore : GraphStore;
 // S.files[name] = { doc, eTag, pending:[fn], saving, timer, err }
 const S = { files: {}, view: { from: "", months: 2 }, tab: "chart" };
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const siteFiles = () => Object.keys(S.files).filter(n => n.startsWith("現場_") && S.files[n].doc && !S.files[n].doc.消した);
+// 同期で増えた「現場_<id>-PC名.json」等は別の現場ではない。
+// 編集・保存先と同じ「現場_<中身のid>.json」だけを表示・人数集計に使う。
+const isSiteFile = (name, doc) => !!doc && typeof doc.id === "string" && !!doc.id && name === fileOfSite(doc.id);
+const siteFiles = () => Object.keys(S.files).filter(n => isSiteFile(n, S.files[n].doc) && !S.files[n].doc.消した);
 /* 現場名＝社内の工事名＝略称（2026-10-14 ユーザー指定：略称の欄は現場名にまとめる。正式な名前は「正式工事名」）。
    前のデータで 略称 と 名前 が違う現場は、略称を現場名、名前を正式工事名とみなす（現場の設定を保存し直すと そのように入る） */
 const nm = s => s.略称 || s.名前;
@@ -259,6 +262,7 @@ async function pull() {
       if (f && (f.eTag === it.eTag || f.pending.length || f.saving)) continue;
       const r = await store.get(it.name);
       if (!r) continue;
+      if (it.name.startsWith("現場_") && !isSiteFile(it.name, r.data)) continue;
       S.files[it.name] = { doc: r.data, eTag: r.eTag, pending: [], saving: false, timer: null, err: null };
       changed = true;
     }
