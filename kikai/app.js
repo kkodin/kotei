@@ -2427,14 +2427,19 @@ $("vFocus").onchange = () => { S.focus = $("vFocus").value; saveView(); renderCh
 $("bUndo").onclick = undo; $("bRedo").onclick = redo;
 /* 文字の大きさ（2026-10-28 ユーザー：稼働表は拡大縮小しないほうが良い。文字の大きさを5段階で選べるように）
    表の拡大縮小（CSS zoom・ピンチ）はやめた。上の「文字」で 小・やや小・標準・やや大・大。行の高さと機械名の幅も一緒に変える。その人のブラウザに覚える（S.font） */
-$("vFont").innerHTML = FONTS.map((f, i) => `<option value="${i}">${f.名}</option>`).join("");
+$("vFont").innerHTML = FONTS.map((f, i) => `<option value="${i}">${f.名}（${Math.round(f.k * 100)}%）</option>`).join("");
 $("vFont").onchange = () => setFont(+$("vFont").value);
 applyFont();
 
 /* ---------- ブラウザの拡大を止める（2026-10-28 ユーザー：iPad で画面ごと拡大されて小窓の帯が隠れた。全体工程表と同じに）
-   Ctrl＋ホイール・2本指のピンチ・ダブルタップは、どのタブでもブラウザの拡大にしない（表も拡大しない）。Ctrl＋＋／－／0 は稼働表の文字の大きさ。
+   Ctrl＋ホイールと Ctrl＋＋／－／0 は稼働表の文字の大きさを変える。2本指のピンチ・ダブルタップはブラウザの拡大にしない。
    iPad の Safari：viewport の maximum-scale=1（入力欄を押したときの自動の拡大も止まる）＋ gesturestart を止める＋ 2本指の touchstart／touchmove を止める＋ touch-action（app.css） */
-window.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+window.addEventListener("wheel", e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (!e.deltaY || S.tab !== "chart" || document.querySelector("dialog[open]")) return;
+  setFont((S.font ?? FONT_STD) + (e.deltaY < 0 ? 1 : -1));
+}, { passive: false });
 document.addEventListener("keydown", e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || !["+", ";", "=", "-", "_", "0"].includes(e.key)) return;
   e.preventDefault();

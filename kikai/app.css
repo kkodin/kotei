@@ -105,9 +105,9 @@ main { flex: 1; min-height: 0; position: relative; }
 .bar.lt { color: #222; }
 .bar .gap { position: absolute; top: 2px; bottom: 2px; background: rgba(255,255,255,.82); pointer-events: none; }
 .bar .lbl { position: relative; z-index: 1; pointer-events: none; background-color: inherit; padding-right: 3px; border-radius: 2px; }
-/* 字が線に収まらないとき、空いている右（左）に字だけを出す（2026-10-28）。塗りなし・現場の色の太字＋白い縁取り。押すとその線 */
+/* 棒の外へ出した文字は表示だけ。隣の空白セルへの入力を遮らない。 */
 .bar.out { overflow: visible; }
-.bar.out .lbl { position: absolute; top: 0; background: none; color: var(--c); font-weight: 700; padding: 0 2px; pointer-events: auto;
+.bar.out .lbl { position: absolute; top: 0; background: none; color: var(--c); font-weight: 700; padding: 0 2px; pointer-events: none;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .bar.out.lt .lbl { color: #333; }
 .bar.outR .lbl { left: calc(100% + 1px); }

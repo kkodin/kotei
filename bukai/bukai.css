@@ -54,8 +54,8 @@ td.chart { padding:0 !important; vertical-align:top; position:relative; border-t
 .xl-ln .xl-bar { position:absolute; left:0; right:0; top:5px; height:4px; background:var(--c,#000); }
 .xl-ln .xl-off { position:absolute; top:0; height:4px; background:#fff; }
 .xl-ln .xl-tx { position:absolute; left:2px; bottom:10px; font-size:9px; white-space:nowrap; pointer-events:none; color:#000; }
-.xl-ln .xl-h { position:absolute; top:0; width:7px; height:14px; cursor:ew-resize; }
-.xl-ln .xl-h.l { left:-3px; } .xl-ln .xl-h.r { right:-3px; }
+.xl-ln .xl-h { position:absolute; top:0; width:min(7px,40%); height:14px; cursor:ew-resize; }
+.xl-ln .xl-h.l { left:0; } .xl-ln .xl-h.r { right:0; } /* 隣の日の空白を遮らない */
 .xl-ln.xl-derived .xl-bar { opacity:.85; }
 .xl-ln.xl-sel .xl-bar { box-shadow:0 0 0 2px #ffcc33; }
 .xl-ln.xl-drag { opacity:.75; cursor:grabbing; } .xl-ln.xl-copy .xl-bar { outline:1px dashed #000; }
