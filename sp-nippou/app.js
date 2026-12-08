@@ -419,7 +419,7 @@ function autofill(m) {
 function usesDay(y, k) {
   if ((y.出勤 || []).includes(k)) return true;
   if ((y.休み || []).includes(k) || (y.未使用 || []).includes(k)) return false;
-  const d = dateOf(k).getDay(); return d === 0 ? !!y.日祝 : d === 6 ? !!y.土 : true;
+  const d = dateOf(k).getDay(); return d === 0 ? !!(y.日 ?? y.日祝) : d === 6 ? !!y.土 : true;   /* 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に） */
 }
 function plannedMachines(r) {
   if (!r.現場) return [];

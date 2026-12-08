@@ -515,7 +515,7 @@ function editEv(k, r0, o = {}) {
 }
 
 /* ---------- 自社機械稼働表の予約と連動（稼働データ.json。稼働表と同じく eTag で止めて読み直し、同じ変更をかけ直す） ---------- */
-const workDayOf = (y, k) => { if ((y.休み || []).includes(k)) return false; if ((y.出勤 || []).includes(k)) return true; if (holidayOf(k) || dow(k) === 0) return !!y.日祝; if (dow(k) === 6) return !!y.土; return true; };
+const workDayOf = (y, k) => { if ((y.休み || []).includes(k)) return false; if ((y.出勤 || []).includes(k)) return true; if (holidayOf(k)) return !!(y.祝 ?? y.日祝); if (dow(k) === 0) return !!(y.日 ?? y.日祝);   /* 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に） */ if (dow(k) === 6) return !!y.土; return true; };
 async function syncKikai(k, r) {
   if (!S.kikai || !r.行先 || isOffice(r.行先)) return;
   const ms = S.kikai.機械 || [], find = n => ms.find(m => nk(machName(m)) === nk(n)) || ms.find(m => nk(m.名前) === nk(n));
@@ -538,7 +538,7 @@ async function syncKikai(k, r) {
       // 前の予約が続いている（あいだの日がその予約で使わない日だけ・4日まで）→ 延ばす
       const prev = hs.filter(y => y.終了 < k && y.終了 >= dayAdd(k, -4)).find(y => { for (let d = dayAdd(y.終了, 1); d < k; d = dayAdd(d, 1)) if (workDayOf(y, d)) return false; return true; });
       if (prev) { prev.終了 = k; if (!kikaiWorks(prev, k)) (prev.出勤 ||= []).push(k); prev.更新 = nowStr(); n++; return; }
-      R.push({ id: ids[i], 機械: m.id, 区分: kubun, 現場: place, 開始: k, 終了: k, 土: dow(k) === 6, 日祝: dow(k) === 0 || !!holidayOf(k), 休み: [], 出勤: [], 状態: "確定", メモ: `工事日報から（${S.me.name}）`, 更新: nowStr() });
+      R.push({ id: ids[i], 機械: m.id, 区分: kubun, 現場: place, 開始: k, 終了: k, 土: dow(k) === 6 && !holidayOf(k), 日: dow(k) === 0 && !holidayOf(k), 祝: !!holidayOf(k), 日祝: false, 休み: [], 出勤: [], 状態: "確定", メモ: `工事日報から（${S.me.name}）`, 更新: nowStr() });
       n++;
     });
     unused.forEach(m => { const cov = here(m).find(y => y.開始 <= k && y.終了 >= k); if (cov && !(cov.未使用 || []).includes(k)) { (cov.未使用 ||= []).push(k); cov.更新 = nowStr(); n++; } });

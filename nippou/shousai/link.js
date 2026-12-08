@@ -113,7 +113,8 @@ function kikaiWorks(y, k) {
   if ((y.未使用 || []).includes(k) || (y.休み || []).includes(k)) return (y.出勤 || []).includes(k);
   if ((y.出勤 || []).includes(k)) return true;
   const w = wd(k);
-  if (jpHolidays(+k.slice(0, 4))[k] || w === 0) return !!y.日祝;
+  if (jpHolidays(+k.slice(0, 4))[k]) return !!(y.祝 ?? y.日祝);   /* 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に） */
+  if (w === 0) return !!(y.日 ?? y.日祝);
   return w === 6 ? !!y.土 : true;
 }
 // 稼働表の現場の名前：コードが同じ現場・略称・正式名
@@ -212,7 +213,7 @@ async function kikaiPush(s, k) {
       const prev = hs.filter(y => y.終了 < k && y.終了 >= addD(k, -4)).find(y => { for (let t = addD(y.終了, 1); t < k; t = addD(t, 1)) if (kikaiWorks({ ...y, 終了: "9999-12-31" }, t)) return false; return true; });
       if (prev) { prev.終了 = k; if (!kikaiWorks(prev, k)) (prev.出勤 ||= []).push(k); prev.更新 = now(); n++; return; }
       const w = wd(k);
-      R.push({ id: ids[i], 機械: u.m.id, 区分: u.sh, 現場: place, 開始: k, 終了: k, 土: w === 6, 日祝: w === 0 || !!jpHolidays(+k.slice(0, 4))[k], 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `詳細日報から（${ME.名前 || ""}）`, 更新: now() });
+      R.push({ id: ids[i], 機械: u.m.id, 区分: u.sh, 現場: place, 開始: k, 終了: k, 土: w === 6 && !jpHolidays(+k.slice(0, 4))[k], 日: w === 0 && !jpHolidays(+k.slice(0, 4))[k], 祝: !!jpHolidays(+k.slice(0, 4))[k], 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `詳細日報から（${ME.名前 || ""}）`, 更新: now() });
       n++;
     });
     unused.forEach(id => { const cov = here(id).find(y => y.開始 <= k && y.終了 >= k); if (cov && !(cov.未使用 || []).includes(k)) { (cov.未使用 ||= []).push(k); cov.更新 = now(); n++; } });
