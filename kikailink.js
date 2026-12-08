@@ -38,7 +38,8 @@ function kmUses(r, k) {
   if ((r.未使用 || []).includes(k)) return false;
   if ((r.出勤 || []).includes(k)) return true;
   if ((r.休み || []).includes(k)) return false;
-  if (dayDow(k) === 0 || holidayOf(k)) return !!r.日祝;
+  if (holidayOf(k)) return !!(r.祝 ?? r.日祝);   // 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に）
+  if (dayDow(k) === 0) return !!(r.日 ?? r.日祝);
   if (dayDow(k) === 6) return !!r.土;
   return true;
 }
