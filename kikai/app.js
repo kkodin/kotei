@@ -471,6 +471,10 @@ function overOf(v) {
    工程が有る日＝その現場の、同じ昼／夜の工種（段）の工程線（バー）が、その日に作業する日（段の土日祝・バーの休工日・会社の休み。全体工程表の barWorks と同じ決まり） */
 const KT = { sites: [], rest: new Set(), tags: {}, ready: false, last: "" };
 const ktNm = x => x.略称 || x.名前 || "";
+/* 工程表が保存する正式なファイル（現場_<中身のid>.json）だけを使う。
+   2026-12-08 ユーザー：工程表に線があるのに「工程外」。共有フォルダに同期の古い写し（現場_<id>-KKLAPTOP.json）があり、
+   同じ工事コードの古い方を読んでいた。全体工程表の isSiteFile（12/04）と同じ決まり */
+const ktIsSiteFile = (n, d) => !!d && typeof d.id === "string" && !!d.id && n === "現場_" + d.id + ".json";
 const ktKubun = ln => !ln ? "昼" : ln.区分 || (/夜/.test(ln.名前 || "") ? "夜" : "昼");
 function ktRule(ln, k) {
   if (holidayOf(k)) return ln.祝 === true;
@@ -585,7 +589,7 @@ async function loadKotei() {
     }));
     Object.keys(docs).forEach(n => { if (!want.some(it => it.name === n)) { delete docs[n]; delete KT.tags[n]; changed = true; } });
     if (!changed) return;
-    KT.sites = Object.entries(docs).filter(([n, d]) => n.startsWith("現場_") && d && !d.消した).map(([, d]) => d);
+    KT.sites = Object.entries(docs).filter(([n, d]) => ktIsSiteFile(n, d) && !d.消した).map(([, d]) => d);
     KT.rest = new Set((docs["休日.json"]?.休み) || []);
     const first = !KT.ready; KT.ready = true;
     const before = KT.last, L = koteiIssues(), now = L.map(x => x.r.id + ":" + x.ds.join(",")).sort().join("|"); KT.last = now;
