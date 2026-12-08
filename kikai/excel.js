@@ -129,13 +129,13 @@ function xlRebuild(d, mid, kb, from, to, Fm) {
     });
     runs.forEach(run => {
       const a = run[0], b = run[run.length - 1], inRun = new Set(run);
-      const sat = run.some(isSat), sun = run.some(isSunHol), 休み = [];
-      for (let k = a; k <= b; k = dayAdd(k, 1)) if (!inRun.has(k) && (isSunHol(k) ? sun : isSat(k) ? sat : true)) 休み.push(k);
+      const sat = run.some(isSat), sun = run.some(isSun), hol = run.some(isHol), 休み = [];
+      for (let k = a; k <= b; k = dayAdd(k, 1)) if (!inRun.has(k) && (isHol(k) ? hol : isSun(k) ? sun : isSat(k) ? sat : true)) 休み.push(k);
       let best = null, bn = 0;
       old.forEach(r => { if (r.現場 !== site) return; const n = run.filter(k => planned(r, k)).length; if (n > bn) { best = r; bn = n; } });
       const id = best && !used.has(best.id) ? best.id : newId("r"); used.add(id);
-      const same = best && best.開始 === a && best.終了 === b && best.土 === sat && best.日祝 === sun && !best.出勤.length && best.休み.join() === 休み.join();
-      d.予約.push({ id, 機械: mid, 区分: kb, 現場: site, 開始: a, 終了: b, 土: sat, 日祝: sun, 休み, 出勤: [],
+      const same = best && best.開始 === a && best.終了 === b && best.土 === sat && useSun(best) === sun && useHol(best) === hol && !best.出勤.length && best.休み.join() === 休み.join();
+      d.予約.push({ id, 機械: mid, 区分: kb, 現場: site, 開始: a, 終了: b, 土: sat, 日: sun, 祝: hol, 日祝: sun && hol, 休み, 出勤: [],
         未使用: best ? best.未使用.filter(k => inRun.has(k)) : [], 状態: best ? best.状態 : "確定", メモ: best ? best.メモ : "",
         交渉: best?.交渉 ? JSON.parse(JSON.stringify(best.交渉)) : null,   // 特別単価（交渉の結果）・台数・料金の決め方も引き継ぐ
         ...(best?.台数 > 1 ? { 台数: best.台数 } : {}), ...(best?.料金 ? { 料金: JSON.parse(JSON.stringify(best.料金)) } : {}), ...(best?.単価品 ? { 単価品: best.単価品 } : {}), ...(best?.積置き ? { 積置き: { ...best.積置き } } : {}),

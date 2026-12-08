@@ -46,6 +46,14 @@ function jpHolidays(y) {
 const holidayOf = k => jpHolidays(+k.slice(0, 4))[k] || "";
 const isSunHol = k => dayDow(k) === 0 || !!holidayOf(k);
 const isSat = k => dayDow(k) === 6 && !holidayOf(k);
+/* 2026-12-08 ユーザー：使う曜日の「日・祝」を「日」と「祝」に分ける（日は休み・祝日は作業の現場がある）。
+   祝日は曜日によらず「祝」で決める（日曜の祝日も「祝」。全体工程表の工種の 土・日・祝 と同じ）。
+   予約は 日・祝 を持つ。前のデータ（日祝 だけ）は 日・祝 の両方に同じ値とみなす。日祝 は 日 と 祝 が両方 true のときだけ true にして残す（前の版の読み手のため） */
+const isSun = k => dayDow(k) === 0 && !holidayOf(k);
+const isHol = k => !!holidayOf(k);
+const useSun = r => !!(r.日 ?? r.日祝);
+const useHol = r => !!(r.祝 ?? r.日祝);
+const setSunHol = (r, sun, hol) => { r.日 = !!sun; r.祝 = !!hol; r.日祝 = r.日 && r.祝; return r; };
 const isWeekday = k => !isSunHol(k) && !isSat(k);          // 遊び・稼働率を数える日（月〜金・祝日を除く）
 const dayClass = k => holidayOf(k) ? "hol" : dayDow(k) === 0 ? "sun" : dayDow(k) === 6 ? "sat" : "";
 
@@ -58,7 +66,7 @@ const yen = v => v == null ? "" : Math.round(v).toLocaleString("ja-JP");
    機械：{ id, 名前, 規格, 分類, 単価昼, 単価夜, メモ, 使わない, 台数(在庫。無ければ1), 単価品(単価表の品の key。無ければ自動) }
      分類・単価は単価表の品に対応していればそちらを使う（下の「単価表」）
    現場：{ 名前, 種類(現場／置場／整備), 色, コード, 完了, 元請・地域・工期自・工期至 など }  … 名前＝全体工程表の「社内工事名」（略称）でそろえる
-   予約：{ id, 機械, 区分(昼／夜), 現場(名前), 積置き({ 現場, 請求 }。行き先が積置きのとき), 開始, 終了, 土, 日祝, 休み:[日], 出勤:[日], 状態(確定／仮), メモ, 更新, 交渉, 台数, 料金 }
+   予約：{ id, 機械, 区分(昼／夜), 現場(名前), 積置き({ 現場, 請求 }。行き先が積置きのとき), 開始, 終了, 土, 日, 祝(日祝＝前の形), 休み:[日], 出勤:[日], 状態(確定／仮), メモ, 更新, 交渉, 台数, 料金 }
      単価品：備考で単価が分かれるとき選んだ単価表の行の key（無ければ機械の品）。台数：その予約で使う台数（無ければ1）。料金：{ 方式(日／月／現場／基／m／枚／式), 数量, 金額(一式) }。無ければ単価表どおり
      交渉：予算の無い現場で、機材センター長と決めた特別単価（2026-10-27）。無ければ null
        { 結果(決まった／交渉中), 単価(円／日), 日, 相手, 方法(対面／電話／メール／その他), メモ, 記録(入れた時刻と人) } */
@@ -91,7 +99,7 @@ function normalize(d) {
   d.機械 = d.機械 || []; d.現場 = d.現場 || []; d.予約 = d.予約 || []; d.使いたい = d.使いたい || []; d.コメント = d.コメント || [];
   mergeSites(d);
   d.使いたい.forEach(w => { w.やり取り = w.やり取り || []; w.もと = w.もと || []; w.状態 = w.状態 || "相談中"; });
-  d.予約.forEach(r => { r.休み = r.休み || []; r.出勤 = r.出勤 || []; r.未使用 = r.未使用 || []; r.状態 = r.状態 || "確定"; });
+  d.予約.forEach(r => { r.休み = r.休み || []; r.出勤 = r.出勤 || []; r.未使用 = r.未使用 || []; r.状態 = r.状態 || "確定"; setSunHol(r, useSun(r), useHol(r)); });
   d.現場.forEach(s => { if (s.種類 === "修理" || s.種類 === "検査") { s.種類 = "整備"; s.色 = KIND_COLOR.整備; } });   // 2026-10-31 まとめて整備に
   return d;
 }
@@ -349,7 +357,8 @@ function planned(r, k) {
   if (k < r.開始 || k > r.終了) return false;
   if (r.出勤.includes(k)) return true;
   if (r.休み.includes(k)) return false;
-  if (isSunHol(k)) return !!r.日祝;
+  if (isHol(k)) return useHol(r);
+  if (isSun(k)) return useSun(r);
   if (isSat(k)) return !!r.土;
   return true;
 }
@@ -1029,7 +1038,7 @@ const barTip = r => {
   return (cf.length ? `⚠ 重複：同じ日に ${cf.join("、")}\n` : "") + (nk.length ? `⚠ 工程外：工程表で工程が無い日 ${spanText(nk.slice())}\n` : "") + (oth.length ? `昼夜：この現場で${r.区分 === "昼" ? "夜" : "昼"}も使う（${oth.map(o => md(o.開始) + "〜" + md(o.終了)).join("、")}）持ち帰りに注意\n` : "") +
     `${r.現場}（${siteOf(r.現場).種類}）${r.積置き?.現場 ? `\n積置き：${r.積置き.現場}（積置き中の請求 ${r.積置き.請求 ? "する" : "しない"}）` : ""}${r.状態 === "仮" ? "　仮" : ""}\n${mLabel(m)}　${r.区分}${(r.台数 || 1) > 1 ? "　" + r.台数 + "台" : ""}\n${md(r.開始)}〜${md(r.終了)}　使う日 ${n}日` +
     (c ? `\n${METHODS[c.meth]}　${costText(c)}${c.amt != null ? "＝" + yen(c.amt) + "円" : ""}${variantsOf(m).length ? "　単価表：" + noteLabel(resItem(r, m)) : ""}` : "") +
-    `（平日${r.土 ? "・土" : ""}${r.日祝 ? "・日祝" : ""}）${r.休み.length ? `\n使わない日：${spanText(r.休み.slice())}` : ""}${r.未使用.length ? `\n使わなかった（申告）：${spanText(r.未使用.slice())}` : ""}${r.メモ ? "\n" + r.メモ : ""}` +
+    `（平日${r.土 ? "・土" : ""}${useSun(r) ? "・日" : ""}${useHol(r) ? "・祝" : ""}）${r.休み.length ? `\n使わない日：${spanText(r.休み.slice())}` : ""}${r.未使用.length ? `\n使わなかった（申告）：${spanText(r.未使用.slice())}` : ""}${r.メモ ? "\n" + r.メモ : ""}` +
     (r.交渉 ? "\n" + ngText(r.交渉) : "");
 };
 
@@ -1246,12 +1255,12 @@ const stamp = x => { x.更新 = new Date().toLocaleString("ja-JP") + " " + me.na
 function quickAdd(m, k, a, b) {
   const site = S.paint.trim();
   const id = newId("r");
-  const t = { id, 機械: m, 区分: k, 開始: a, 終了: b, 土: a === b && isSat(a), 日祝: a === b && isSunHol(a), 休み: [], 出勤: [], 未使用: [] };
+  const t = { id, 機械: m, 区分: k, 開始: a, 終了: b, 土: a === b && isSat(a), 日: a === b && isSun(a), 祝: a === b && isHol(a), 日祝: false, 休み: [], 出勤: [], 未使用: [] };
   if (!dupOk(t) || !koteiOk({ ...t, 現場: site })) return;
   commit(d => {
     ensureSite(d, site);
-    const r = { id, 機械: m, 区分: k, 現場: site, 開始: a, 終了: b, 土: false, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "" };
-    if (a === b) { if (isSat(a)) r.土 = true; if (isSunHol(a)) r.日祝 = true; }   // 1日だけなら、その曜日でも使う
+    const r = { id, 機械: m, 区分: k, 現場: site, 開始: a, 終了: b, 土: false, 日: false, 祝: false, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "" };
+    if (a === b) { if (isSat(a)) r.土 = true; setSunHol(r, isSun(a), isHol(a)); }   // 1日だけなら、その曜日でも使う
     stamp(r); d.予約.push(r); S.sel = r.id;
   });
 }
@@ -1587,9 +1596,9 @@ function giveWish(w) {
       d.予約 = d.予約.filter(y => y.id !== r.id).concat(parts);
     });
     ensureSite(d, x.現場);
-    const n = { id: nid, 機械: x.機械, 区分: x.区分, 現場: x.現場, 開始: x.開始, 終了: x.終了, 土: !!base?.土, 日祝: !!base?.日祝,
+    const n = { id: nid, 機械: x.機械, 区分: x.区分, 現場: x.現場, 開始: x.開始, 終了: x.終了, 土: !!base?.土, 日: !!base && useSun(base), 祝: !!base && useHol(base), 日祝: !!base && useSun(base) && useHol(base),
       休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `譲ってもらった（もと：${x.もと.join("、")}）` };
-    if (x.開始 === x.終了) { if (isSat(x.開始)) n.土 = true; if (isSunHol(x.開始)) n.日祝 = true; }
+    if (x.開始 === x.終了) { if (isSat(x.開始)) n.土 = true; setSunHol(n, useSun(n) || isSun(x.開始), useHol(n) || isHol(x.開始)); }
     stamp(n); d.予約.push(n);
     x.状態 = "譲る"; x.やり取り.push({ 人: by, 時刻: t, 文: `（${md(x.開始)}〜${md(x.終了)} を ${x.現場} に譲りました）` });
   });
@@ -1704,7 +1713,7 @@ let editing = null;   // { id | null }
 function openRes(r, init = {}, ng = false) {
   hideTip(); hideCtx();
   editing = r ? r.id : null;
-  const v = r ? JSON.parse(JSON.stringify(r)) : Object.assign({ 機械: D.機械[0]?.id, 区分: "昼", 現場: S.paint, 開始: todayKey(), 終了: todayKey(), 土: false, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "", 交渉: null }, init);
+  const v = r ? JSON.parse(JSON.stringify(r)) : Object.assign({ 機械: D.機械[0]?.id, 区分: "昼", 現場: S.paint, 開始: todayKey(), 終了: todayKey(), 土: false, 日: false, 祝: false, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "", 交渉: null }, init);
   /* 特別単価（交渉の結果）。相手ははじめから機材センター長 */
   const x = v.交渉 || { 結果: "決まった", 単価: null, 日: todayKey(), 相手: NG_WHO, 方法: "対面", メモ: "" };
   $("rNg").checked = !!v.交渉 || ng; $("rNgBox").hidden = !$("rNg").checked;
@@ -1715,7 +1724,7 @@ function openRes(r, init = {}, ng = false) {
   $("rN").value = v.台数 || 1;
   $("dRes")._pi = v.単価品 || ""; $("rPi")._keys = null;
   $("rPm").value = v.料金?.方式 || ""; $("rPq").value = v.料金?.数量 ?? ""; $("rPa").value = v.料金?.金額 ?? "";
-  if (!r && v.開始 === v.終了) { if (isSat(v.開始)) v.土 = true; if (isSunHol(v.開始)) v.日祝 = true; }
+  if (!r && v.開始 === v.終了) { if (isSat(v.開始)) v.土 = true; setSunHol(v, useSun(v) || isSun(v.開始), useHol(v) || isHol(v.開始)); }
   $("rTitle").textContent = r ? "予約を直す" : "予約を入れる";
   $("rM").innerHTML = `<option value=""></option>` + D.機械.filter(m => !m.使わない || m.id === v.機械).map(m => `<option value="${m.id}">${esc(mLabel(m))}</option>`).join("");
   $("rM").value = v.機械 || "";
@@ -1726,7 +1735,7 @@ function openRes(r, init = {}, ng = false) {
   $("rSite").value = svc ? "整備" : v.現場 || ""; $("rSvc").value = svc && v.現場 !== "整備" ? v.現場 : "";
   $("rTkS").value = v.積置き?.現場 || ""; document.querySelector(`input[name=rTkB][value="${v.積置き?.請求 ? "する" : "しない"}"]`).checked = true;
   $("rFrom").value = v.開始; $("rTo").value = v.終了;
-  $("rSat").checked = !!v.土; $("rSun").checked = !!v.日祝; $("rMemo").value = v.メモ || "";
+  $("rSat").checked = !!v.土; $("rSun").checked = useSun(v); $("rHol").checked = useHol(v); $("rMemo").value = v.メモ || "";
   $("rDel").hidden = !r;
   $("dRes")._rest = { 休み: v.休み.slice(), 出勤: v.出勤.slice(), 未使用: v.未使用.slice() };
   CAL.mode = r && r.開始 <= todayKey() ? CAL.mode : "plan";
@@ -1765,7 +1774,7 @@ const rDest = () => { const n = $("rSite").value.trim(); return isSvc(n) ? $("rS
 function resValue() {
   const rest = $("dRes")._rest;
   const v = { id: editing || "(new)", 機械: $("rM").value, 区分: document.querySelector("input[name=rK]:checked").value,
-    現場: rDest(), 開始: $("rFrom").value, 終了: $("rTo").value, 土: $("rSat").checked, 日祝: $("rSun").checked,
+    現場: rDest(), 開始: $("rFrom").value, 終了: $("rTo").value, 土: $("rSat").checked, 日: $("rSun").checked, 祝: $("rHol").checked, 日祝: $("rSun").checked && $("rHol").checked,
     休み: rest.休み.slice(), 出勤: rest.出勤.slice(), 未使用: rest.未使用.slice(), 状態: document.querySelector("input[name=rSt]:checked").value, メモ: $("rMemo").value.trim(),
     交渉: ngValue(), 台数: Math.max(1, Math.round(num($("rN").value) || 1)), 料金: payValue() };
   /* 単価表の行（備考）：機械の品と違う行を選んだときだけ持つ */
@@ -1813,7 +1822,7 @@ function resInfo() {
     : `<div class="ok">✓ この期間、この機械の${esc(v.区分)}は${cap > 1 ? "在庫の台数の中に収まります" : "空いています"}</div>`) +
     (other.length ? `<div class="w" style="background:#fff7e0;color:#7a5200">参考：${esc(other.join("、"))}</div>` : "");
 }
-["rM", "rSite", "rSvc", "rTkS", "rFrom", "rTo", "rSat", "rSun"].forEach(id => $(id).addEventListener("input", resInfo));
+["rM", "rSite", "rSvc", "rTkS", "rFrom", "rTo", "rSat", "rSun", "rHol"].forEach(id => $(id).addEventListener("input", resInfo));
 document.querySelectorAll("input[name=rTkB]").forEach(x => x.addEventListener("change", resInfo));
 document.querySelectorAll("input[name=rK]").forEach(x => x.addEventListener("change", resInfo));
 $("rCancel").onclick = () => $("dRes").close();

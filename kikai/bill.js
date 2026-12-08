@@ -391,7 +391,7 @@ const bSetFn = (k, mid, kb, site, nid) => d => {
   if (!r) { r = same.find(r => r.終了 === dayAdd(k, -1)); if (r) r.終了 = k; }
   if (!r) { r = same.find(r => r.開始 === dayAdd(k, 1)); if (r) r.開始 = k; }
   if (r) { use(r); return; }
-  const x = { id: nid, 機械: mid, 区分: kb, 現場: site, 開始: k, 終了: k, 土: isSat(k), 日祝: isSunHol(k), 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "請求書の表で直した" };
+  const x = { id: nid, 機械: mid, 区分: kb, 現場: site, 開始: k, 終了: k, 土: isSat(k), 日: isSun(k), 祝: isHol(k), 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: "請求書の表で直した" };
   stamp(x); d.予約.push(x);
 };
 const bOtFn = (key, v) => d => { d.請求書 = Object.assign({}, d.請求書); d.請求書.残業日 = Object.assign({}, d.請求書.残業日); if (v) d.請求書.残業日[key] = v; else delete d.請求書.残業日[key]; };
