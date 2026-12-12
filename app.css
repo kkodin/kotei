@@ -282,6 +282,10 @@ dialog .who { padding: 0 16px; font-size: 12px; color: #777; }
 .bar .lbl { position: absolute; left: 1px; top: 10px; z-index: 2; font-size: 12px; line-height: 14px; white-space: nowrap; color: #222; overflow: hidden; text-overflow: ellipsis;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
 .bar .lbl .st { color: #555; }
+.bar .head-period { position:absolute; top:0; height:9px; border-left:2px solid #333; pointer-events:none; }
+.bar .head-period.changed { box-shadow:inset 0 0 0 2px #333; }
+.bar .head-count { position:absolute; z-index:2; color:#222; font-size:12px; line-height:15px; white-space:nowrap; overflow:hidden; pointer-events:none; }
+.bar .head-count.changed { font-weight:bold; }
 .bar.drag .stripe { outline: 2px solid #000; }
 .bar.drag { outline: none; }
 /* Ctrl＋ドラッグのコピー（元の線は残る） */
