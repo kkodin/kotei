@@ -1438,28 +1438,37 @@ document.addEventListener("pointerdown", e => kpadPrep(e.target), true);
 const kpad = document.createElement("div");
 kpad.id = "kpad"; kpad.hidden = true;
 kpad.innerHTML = ["7", "8", "9", "⌫", "4", "5", "6", "C", "1", "2", "3", "+", "0", "次へ", "閉じる"]
-  .map(k => `<button type="button" data-k="${k}" class="${k === "0" ? "k0" : ""} ${/^(⌫|C)$/.test(k) ? "kfn" : ""} ${k === "+" ? "kplus" : ""} ${k === "次へ" ? "knext" : ""} ${k === "閉じる" ? "kclose" : ""}">${k}</button>`).join("");
+  .map(k => `<button type="button" tabindex="-1" data-k="${k}" class="${k === "0" ? "k0" : ""} ${/^(⌫|C)$/.test(k) ? "kfn" : ""} ${k === "+" ? "kplus" : ""} ${k === "次へ" ? "knext" : ""} ${k === "閉じる" ? "kclose" : ""}">${k}</button>`).join("");
 let kpadEl = null;
 function kpadShow(el) {
+  const again = kpadEl === el && !kpad.hidden;   // テンキーを押したあと欄へフォーカスを戻しただけ（カーソルはそのまま）
   kpadEl = el;
   const d = el.closest("dialog");
   if (kpad.parentNode !== d) d.appendChild(kpad);
   kpad.querySelector(".kplus").disabled = true;   // 2026-11-18 夜「1+2」の書き方は廃止。＋は使わない
   kpad.hidden = false;
   // 電卓のように後ろへ打ち足す（全部選んである＝Enter で来たときは、そのまま打ち直し）
-  setTimeout(() => { if (kpadEl === el && !(el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value)) try { el.setSelectionRange(el.value.length, el.value.length); } catch (x) { } }, 0);
+  if (!again) setTimeout(() => { if (kpadEl === el && !(el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value)) try { el.setSelectionRange(el.value.length, el.value.length); } catch (x) { } }, 0);
   // 欄がテンキーに隠れないように
   setTimeout(() => { const r = el.getBoundingClientRect(), k = kpad.getBoundingClientRect(); if (r.bottom > k.top - 8) el.scrollIntoView({ block: "center" }); }, 0);
 }
 function kpadHide() { kpad.hidden = true; kpadEl = null; }
 document.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(KPAD_SEL) && IS_TOUCH()) kpadShow(e.target); else if (!kpad.contains(e.target)) kpadHide(); });
-document.addEventListener("focusout", () => setTimeout(() => { const a = document.activeElement; if (!a || !a.matches || !a.matches(KPAD_SEL)) kpadHide(); }, 0));
+/* 2026-12-17 ユーザー：タブレット（iPad）で社員の人数のテンキーを押すとテンキーが閉じて何も入らない。
+   端末によっては pointerdown を止めてもボタンにフォーカスが移る → 欄から外れたとみなして閉じ、押したキーが捨てられていた。
+   フォーカスがテンキーの中へ移ったときは閉じずに欄へ戻す */
+document.addEventListener("focusout", () => setTimeout(() => {
+  const a = document.activeElement;
+  if (kpadEl && a && kpad.contains(a)) { try { kpadEl.focus({ preventScroll: true }); } catch (x) { } return; }
+  if (!a || !a.matches || !a.matches(KPAD_SEL)) kpadHide();
+}, 0));
 document.addEventListener("close", e => { if (kpad.parentNode === e.target) kpadHide(); }, true);
-kpad.addEventListener("pointerdown", e => e.preventDefault());   // 欄のフォーカスを保つ
+["pointerdown", "mousedown"].forEach(ev => kpad.addEventListener(ev, e => e.preventDefault()));   // 欄のフォーカスを保つ
 kpad.addEventListener("click", e => {
   const b = e.target.closest("button[data-k]"), el = kpadEl;
   if (!b || !el) return;
   const k = b.dataset.k;
+  if (document.activeElement !== el && k !== "閉じる") { try { el.focus({ preventScroll: true }); } catch (x) { } }
   if (k === "閉じる") { el.blur(); kpadHide(); return; }
   if (k === "次へ") { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return; }
   const v = el.value, a = el.selectionStart ?? v.length, z = el.selectionEnd ?? v.length;
