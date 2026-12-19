@@ -403,6 +403,12 @@ header .zoom #bZoom { min-width: 3.6em; }
   table.sumt tfoot { display: table-row-group; }   /* 合計は最後のページだけ */
   #printPages .addsite, #printPages .corner .fold { display: none !important; }
   #printPages th[data-sort] i { display: none; }
+  /* 一覧の印刷の罫線（2026-12-19 ユーザー） */
+  table.plist { border-collapse: collapse; }
+  table.plist th, table.plist td { border: 1px solid #8a96a3; padding: 4px 8px; font-size: 14px; white-space: nowrap; }
+  table.plist th { background: #eef2f6; }
+  table.plist td.n { text-align: right; }
+  table.plist tr { break-inside: avoid; page-break-inside: avoid; }
   .site, table.fl tr, #list tr { break-inside: avoid; page-break-inside: avoid; }
   table.fl td { text-overflow: clip; }   /* 2026-11-27 印刷では人数を「1‥」にしない */
   .bar.sel .stripe { outline: none; }

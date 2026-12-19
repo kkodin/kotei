@@ -2759,6 +2759,7 @@ function preparePrint() {
     // 一覧は横に合わせて縮めるだけ（縦は続けて次のページへ）
     S.print = P; renderList();
     const t = $("list").querySelector("table").cloneNode(true);
+    t.classList.add("plist");   // 写しは #list の外に出るので、罫線などは table.plist に付ける
     t.style.zoom = Math.min(1.4, W / $("list").querySelector("table").scrollWidth);
     out.innerHTML = `<div class="ptitle"><b>${tabName}</b>${listFilText() ? `<span>${esc(listFilText())}</span>` : ""}　${kd(P.from, true)} 〜 ${kd(P.end, P.end.slice(0, 4) !== P.from.slice(0, 4))}</div>`;
     out.appendChild(t);
