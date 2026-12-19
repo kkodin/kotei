@@ -494,6 +494,8 @@ label .req { color: #c62828; font-size: 11px; font-weight: normal; }
 .llab .ltg:hover { color: #fff; background: var(--head); border-color: var(--head); }
 .lane.lparent > .llab { font-weight: bold; }
 .llab .kn { font-weight: normal; color: #888; }
+/* 工種の延べ日数（右寄せ。2026-12-19） */
+.llab .ldays { position: absolute; right: 0; top: 0; padding: 0 calc(5px * var(--lz, 1)) 0 calc(6px * var(--lz, 1)); background: inherit; color: #455a6f; font-weight: normal; font-variant-numeric: tabular-nums; }
 
 .lane.lfold { height: 16px !important; }
 .lane.lfold .llab { line-height: 16px; font-size: calc(11px * var(--lfz, 1)); color: #666; cursor: pointer; }
@@ -522,7 +524,8 @@ label .req { color: #c62828; font-size: 11px; font-weight: normal; }
 .updbar button { font-size: 15px; padding: 6px 16px; font-weight: bold; }
 .lane.lfold .llab .ltg { height: 14px; line-height: 12px; font-size: 10px; width: 18px; }
 .lnhead .h5 { width: 25em !important; } .lnhead .h4 { width: 15em !important; }
-@media print { .llab .lhandle { display: none; } .llab .ltg { border: none; background: none; } }
+@media print { .llab { position: relative !important; left: auto !important; }   /* 延べ日数を欄の右端に置く基準 */
+  .llab .lhandle { display: none; } .llab .ltg { border: none; background: none; } }
 /* ハンドルでつかんでいる間（2026-11-11 ユーザー：手がグーにならない・行が入れ替わって見えない） */
 body.ldragging, body.ldragging * { cursor: grabbing !important; user-select: none !important; }
 #sLanes .ln.lifting, .lane.lifting { position: relative; z-index: 30; background: #fff; box-shadow: 0 6px 18px rgba(20, 40, 70, .28); outline: 2px solid #1565c0; outline-offset: -2px; }

@@ -698,6 +698,24 @@ function fitFlowWidth(n) {
   const avail = w.clientWidth / ZOOM - nameW - 4;
   root.setProperty("--fw", Math.max(46, Math.floor(avail / n)) + "px");
 }
+/* 工種名の右に延べ日数（2026-12-19 ユーザー）。表示している期間ではなく、その工種の工程線ぜんぶの作業日数を足す（休工日・会社の休みは数えない。
+   同じ日に2本あれば2日）。自分の工程線が無い親の工種は、下位の工種の計 */
+function laneDaySum(s, ids) {
+  let n = 0, bars = 0; const days = new Set();
+  for (const b of s.バー) {
+    if (!ids.has(b.段)) continue;
+    const ln = s.段.find(l => l.id === b.段); bars++;
+    for (let k = b.開始; k <= b.終了; k = dayAdd(k, 1)) if (barWorks(ln, b, k)) { n++; days.add(k); }
+  }
+  return { n, bars, real: days.size };
+}
+function laneDaysHtml(s, ln, nk) {
+  let d = laneDaySum(s, new Set([ln.id])), kids = false;
+  if (!d.bars && nk) { d = laneDaySum(s, laneBlockIds(s.段, ln.id)); kids = true; }
+  if (!d.bars) return "";
+  const tip = `延べ ${d.n}日${kids ? "（下位の工種の計）" : ""}\n全部の期間の工程 ${d.bars}本の作業日数（休工日は数えない）` + (d.real !== d.n ? `\n同じ日の重なりを除くと ${d.real}日` : "");
+  return `<span class="ldays" title="${esc(tip)}">${d.n}日</span>`;
+}
 let fitTimer = null;
 window.addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!S.print) render(); }, 150); });
 
@@ -745,7 +763,7 @@ function renderChart() {
       const handle = `<span class="lhandle" title="つかんで上下に動かすと順番を入れ替え（下位の工種も一緒に動く）">⠿</span>`;
       if (laneFold.has(ln.id) && !nk) {
         // たたんだ工種：細い1行に色の線だけ（押すとひらく）
-        h.push(`<div class="lane lfold" ${ldata}><div class="llab ${isNight(ln) ? "night" : ""} ${ln.完了 ? "ldone" : ""}" data-act="lanefold" title="押すとひらく" style="--ind:${dep}">${handle}<span class="ltg">▸</span><span class="lnm">${esc(laneName(ln))}</span></div><div class="track sum" data-act="lanefold" style="width:${width}px">` +
+        h.push(`<div class="lane lfold" ${ldata}><div class="llab ${isNight(ln) ? "night" : ""} ${ln.完了 ? "ldone" : ""}" data-act="lanefold" title="押すとひらく" style="--ind:${dep}">${handle}<span class="ltg">▸</span><span class="lnm">${esc(laneName(ln))}</span>${laneDaysHtml(s, ln, nk)}</div><div class="track sum" data-act="lanefold" style="width:${width}px">` +
           bars.map(b => { const a = b.開始 < from ? from : b.開始, z = b.終了 > end ? end : b.終了; return `<div class="lfbar" style="left:${dayDiff(from, a) * dw}px;width:${(dayDiff(a, z) + 1) * dw}px;background:${laneCol(ln)}" title="${esc(barTitle(s, b))}"></div>`; }).join("") + `</div></div>`);
         continue;
       }
@@ -800,7 +818,7 @@ function renderChart() {
         }
       }
       h.push(`<div class="lane ${nk ? "lparent" : ""}" ${ldata} style="height:${rows * lrh + kidH}px;${lrh !== rh ? `--rh:${lrh}px` : ""}"><div class="llab ${isNight(ln) ? "night" : ""} ${ln.完了 ? "ldone" : ""}" data-act="site" style="--ind:${dep}" title="${esc(laneName(ln) + "\n" + laneRuleText(ln) + (ln.完了 ? "\n完了した工種" : "") + (nk ? "\n下位の工種 " + nk + "つ" : ""))}">${handle}` +
-        `<span class="ltg" data-act="lanefold" title="${nk ? (kf ? "下位の工種を出す" : "下位の工種をたたむ") : "この工種をたたむ"}">${kf ? "▸" : "▾"}</span><span class="lnm">${esc(dep && laneKubun(ln) === laneKubun(s.段.find(l => l.id === T.parent[ln.id])) ? laneWork(ln) || laneName(ln) : laneName(ln))}${kf ? `<small class="kn">（${nk}）</small>` : ""}</span></div><div class="track" data-site="${esc(s.id)}" data-lane="${esc(ln.id)}" style="width:${width}px">` + kidHtml);
+        `<span class="ltg" data-act="lanefold" title="${nk ? (kf ? "下位の工種を出す" : "下位の工種をたたむ") : "この工種をたたむ"}">${kf ? "▸" : "▾"}</span><span class="lnm">${esc(dep && laneKubun(ln) === laneKubun(s.段.find(l => l.id === T.parent[ln.id])) ? laneWork(ln) || laneName(ln) : laneName(ln))}${kf ? `<small class="kn">（${nk}）</small>` : ""}</span>${laneDaysHtml(s, ln, nk)}</div><div class="track" data-site="${esc(s.id)}" data-lane="${esc(ln.id)}" style="width:${width}px">` + kidHtml);
       // 工種の休みの日（土曜休みなど）の斜線はやめた（2026-10-13 ユーザー：斜線は日付を押した会社の休みの列だけ）。バーの中の白抜きは残す
       for (const b of bars) {
         const a = b.開始 < from ? from : b.開始, z = b.終了 > end ? end : b.終了;
@@ -871,11 +889,11 @@ const laneFinished = (s, l) => { const bs = s.バー.filter(b => b.段 === l.id)
 function fitLaneWidth() {
   let w = 0;
   document.querySelectorAll("#chart .llab").forEach(el => {
-    measureCtx.font = (el.classList.contains("night") ? "bold " : "") + '13px "Yu Gothic UI", Meiryo, sans-serif';
-    const t = el.querySelector(".lnm"), ind = (+el.style.getPropertyValue("--ind") || 0) * 12;
-    w = Math.max(w, measureCtx.measureText((t || el).textContent).width + (t ? ind + 40 : 0));   // ハンドル・たたむボタン・字下げの分
+    measureCtx.font = (el.classList.contains("night") || el.parentElement.classList.contains("lparent") ? "bold " : "") + '13px "Yu Gothic UI", Meiryo, sans-serif';
+    const t = el.querySelector(".lnm"), dy = el.querySelector(".ldays"), ind = (+el.style.getPropertyValue("--ind") || 0) * 12;
+    w = Math.max(w, measureCtx.measureText((t || el).textContent).width + (t ? ind + 40 : 0) + (dy ? measureCtx.measureText(dy.textContent).width + 10 : 0));   // ハンドル・たたむボタン・字下げの分
   });
-  $("chart").style.setProperty("--lw", Math.min(320, Math.max(56, Math.ceil(w) + 12)) + "px");
+  $("chart").style.setProperty("--lw", Math.min(360, Math.max(56, Math.ceil(w) + 12)) + "px");
 }
 
 /* ---------- 一覧 ---------- */
