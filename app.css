@@ -321,10 +321,16 @@ dialog .who { padding: 0 16px; font-size: 12px; color: #777; }
 .bar .lbl { position: absolute; left: 1px; top: 10px; z-index: 2; font-size: 12px; line-height: 14px; white-space: nowrap; color: #222; overflow: hidden; text-overflow: ellipsis;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
 .bar .lbl .st { color: #555; }
-.bar .head-period { position:absolute; top:0; height:9px; border-left:2px solid #333; pointer-events:none; }
-.bar .head-period.changed { box-shadow:inset 0 0 0 2px #333; }
-.bar .head-count { position:absolute; z-index:2; color:#222; font-size:12px; line-height:15px; white-space:nowrap; overflow:hidden; pointer-events:none; }
-.bar .head-count.changed { font-weight:bold; }
+/* 日ごとに変えた人数：期間の印・両矢印・吹き出し（2026-12-19） */
+.bar .hp-mark, .bar .hp-ext, .bar .hp-arw, .bar .hp-box { position: absolute; pointer-events: none; box-sizing: border-box; }
+.bar .hp-mark { top: 0; height: 9px; box-shadow: inset 0 0 0 2px #333; }
+.bar .hp-ext { top: 9px; border-left: 1px dashed #777; border-right: 1px dashed #777; }
+.bar .hp-arw { height: 7px; border-left: 1.5px solid #333; border-right: 1.5px solid #333; background: linear-gradient(#333, #333) center / 100% 1.5px no-repeat; }
+.bar .hp-arw::before, .bar .hp-arw::after { content: ""; position: absolute; top: 0; border: 3.5px solid transparent; }
+.bar .hp-arw::before { left: 0; border-right: 5px solid #333; border-left: 0; }
+.bar .hp-arw::after { right: 0; border-left: 5px solid #333; border-right: 0; }
+.bar .hp-box { z-index: 3; height: 16px; line-height: 14px; border: 1px solid #333; border-radius: 4px; background: #fffbe0; color: #222; font-size: 12px; font-weight: bold; text-align: center; white-space: nowrap; }
+.bar .hp-box::before { content: ""; position: absolute; left: calc(var(--px) - 4px); top: -5px; border: 4px solid transparent; border-top: 0; border-bottom: 5px solid #333; }
 .bar.drag .stripe { outline: 2px solid #000; }
 .bar.drag { outline: none; }
 /* Ctrl＋ドラッグのコピー（元の線は残る） */

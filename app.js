@@ -517,10 +517,9 @@ const ownAt = (b, k, ln) => { if (!isGai(ln)) { const d = dayOv(b, k); if (d != 
 const gaiAt = (b, k, ln) => { if (isGai(ln)) { const d = dayOv(b, k); if (d != null) return d; } return vendorsBase(b, ln).reduce((a, v) => a + (+v.人数 || 0), 0); };
 // バーに出す人数（2026-11-18 夜 ユーザー：社員〇名 作業員〇名 外注業者名 〇名 に統一。1+2名 の書き方は廃止）。日ごとに変えた日があれば ※
 const staffUsual = (b, ln) => staffOwn(b) ? b.社員.length : staffBaseN(b, ln);   // ふだんの社員の人数
-const staffLabel = (b, ln) => { if (b._dailyDisplay && b._dailyDisplay.s) return "社員（日別人数）"; const n = staffUsual(b, ln), mk = stfDays(b).length ? "※" : ""; return n || mk ? "社員" + n + "名" + mk : ""; };
+const staffLabel = (b, ln) => { const n = staffUsual(b, ln), mk = stfDays(b).length && !b._dailyDisplay ? "※" : ""; return n || mk ? "社員" + n + "名" + mk : ""; };
 const headLabel = (b, ln) => {
-  if (b._dailyDisplay && b._dailyDisplay.w) return isGai(ln) ? "外注（日別人数）" : ["作業員（日別人数）", ...vendorsBase(b, ln).filter(v => v.業者 || +v.人数).map(v => (v.業者 || "外注") + " " + (+v.人数 || 0) + "名")].join(" ");
-  const mk = dayHeads(b).length ? "※" : "", w = workersBase(b, ln), parts = [];
+  const mk = dayHeads(b).length && !b._dailyDisplay ? "※" : "", w = workersBase(b, ln), parts = [];
   if (w || (mk && !isGai(ln))) parts.push("作業員" + w + "名" + (isGai(ln) ? "" : mk));
   vendorsBase(b, ln).filter(v => v.業者 || +v.人数).forEach((v, i) => parts.push((v.業者 || "外注") + (+v.人数 ? " " + v.人数 + "名" : "") + (isGai(ln) && i === 0 ? mk : "")));
   return parts.join(" ");
@@ -593,6 +592,8 @@ function shortStaff(n) { const sn = surname(n), list = namesFor("社員"); retur
 /* 2026-11-18 夜 ユーザー：日にちを動かせない工程に印（人が足りない時に、動かせる工程と見分ける）。バー.確定＝true
    工程表＝線に赤い枠・文字の頭に【確定】／人の流れ＝その期間に赤い枠。確定の工程はドラッグで動かさない（小窓では直せる） */
 const FIX_TAG = "【確定】";
+// 書ききれないときの略：社員1名 作業員3名 → 社1名 作3名（2026-12-19 ユーザー）
+const shortPeople = t => t.replace(/(^| )社員(?=\d)/g, "$1社").replace(/(^| )作業員(?=\d)/g, "$1作");
 function barLabel(b, avail, ln) {
   const r = barLabel0(b, avail, ln);
   if (b.確定) r.html = r.html.replace(esc(FIX_TAG), `<b class="fx">${FIX_TAG}</b>`);
@@ -601,10 +602,11 @@ function barLabel(b, avail, ln) {
 function barLabel0(b, avail, ln) {
   const w = (b.確定 ? FIX_TAG : "") + (b.作業 || ""), pl = peopleLabel(b, ln), hl = headLabel(b, ln);
   const fmt = c => [esc(w), esc(c)].filter(Boolean).join(" ");
-  for (const c of [pl, hl]) if (c && textW([w, c].filter(Boolean).join(" ")) <= avail) return { html: fmt(c), two: false };
+  const cs = [pl, shortPeople(pl), hl, shortPeople(hl)];   // そのまま → 略す → 社員を省く
+  for (const c of cs) if (c && textW([w, c].filter(Boolean).join(" ")) <= avail) return { html: fmt(c), two: false };
   // 1行に入らないときは、人数を2行目へ（2026-10-14 ユーザー：短い工程で人数が消えた）。その工種の行は少し高くなる
-  if (pl && w) return { html: esc(w) + "<br>" + esc([pl, hl].find(c => c && textW(c) <= avail) || pl), two: true };
-  return { html: fmt(pl), two: false };
+  if (pl && w) return { html: esc(w) + "<br>" + esc(cs.find(c => c && textW(c) <= avail) || shortPeople(pl)), two: true };
+  return { html: fmt(shortPeople(pl)), two: false };
 }
 function barTitle(s, b) {
   const ln = s.段.find(l => l.id === b.段);
@@ -636,37 +638,47 @@ function packLane(bars) {
   return { pos, rows: Math.max(1, ends.length) };
 }
 
-// 表示だけを人数別に区切る。元の工程は1本のままなので編集・移動・保存は従来どおり。
-function dailyHeadLayout(b, ln, from, end, dw, avail, top) {
+/* 日ごとに変えた人数を、変えた期間だけ 矢印（◀─▶）と吹き出し「12/21〜22 作業員0名」で示す（2026-12-19 ユーザー：期間ごとに人数を並べると
+   いつの人数か分かりにくい → 吹き出しと矢印で期間を）。ふだんの人数は工程線の文字にだけ出す。元の工程は1本のままなので編集・移動・保存は従来どおり。
+   lblEnd＝工程線の文字の右端、lblBtm＝文字の下端（バーの上から）。文字の右が空いていれば同じ段に、無ければ下の段に置き、工程線まで細い線でつなぐ */
+const dspan = (a, z) => a === z ? md(a) : md(a) + "〜" + (a.slice(0, 7) === z.slice(0, 7) ? +z.slice(8) : md(z));
+function dailyHeadLayout(b, ln, from, end, dw, avail, lblEnd, lblBtm) {
   const inBar = k => k >= b.開始 && k <= b.終了 && barWorks(ln, b, k);
   if (!dayHeads(b).some(k => inBar(k) && dayOv(b, k) != null) && !stfDays(b).some(k => inBar(k) && stfOv(b, k) != null)) return null;
-  const base = isGai(ln) ? vendorsBase(b, ln).reduce((n, v) => n + (+v.人数 || 0), 0) : workersBase(b, ln);
-  const sBase = staffUsual(b, ln), runs = [];   // 社員（m）と 作業員・外注（n）のどちらかが変わる所で区切る
+  const nBase = isGai(ln) ? vendorsBase(b, ln).reduce((n, v) => n + (+v.人数 || 0), 0) : workersBase(b, ln), sBase = staffUsual(b, ln);
+  const runs = [];   // 社員（m）・作業員か外注（n）の人数が同じ間を1つに。休みの日をはさんでもつなげる
   for (let k = b.開始; k <= b.終了; k = dayAdd(k, 1)) {
     if (!barWorks(ln, b, k)) continue;
     const n = isGai(ln) ? gaiAt(b, k, ln) : ownAt(b, k, ln), m = stfOv(b, k) ?? sBase, last = runs[runs.length - 1];
-    const cut = last && (last.n !== n || last.m !== m);
-    if (!last || cut) runs.push({ a: last ? k : b.開始, z: b.終了, n, m });
-    if (cut) last.z = dayAdd(k, -1);
+    if (last && last.n === n && last.m === m) last.z = k; else runs.push({ a: k, z: k, n, m });
   }
-  const vary = { s: runs.some(r => r.m !== sBase), w: runs.some(r => r.n !== base) };
-  if (!vary.s && !vary.w) return null;
-  const a = b.開始 < from ? from : b.開始, ends = [], out = [];
-  const names = [...new Set(vendorsBase(b, ln).map(v => v.業者 || "外注"))].join("・");
-  for (const r of runs) {
+  const chg = runs.filter(r => r.n !== nBase || r.m !== sBase);
+  if (!chg.length) return null;
+  const a = b.開始 < from ? from : b.開始, names = [...new Set(vendorsBase(b, ln).map(v => v.業者 || "外注"))].join("・");
+  const rows = [[[-1e9, lblEnd]]], put = [];
+  for (const r of chg) {
     if (r.z < from || r.a > end) continue;
-    const ra = r.a < from ? from : r.a, rz = r.z > end ? end : r.z;
-    const x = dayDiff(a, ra) * dw, width = (dayDiff(ra, rz) + 1) * dw;
-    const text = [vary.s ? "社員" + r.m + "名" : "", vary.w ? (isGai(ln) ? names + (vendorsBase(b, ln).length > 1 ? " 計" : " ") : "作業員") + r.n + "名" : ""].filter(Boolean).join(" ");
-    const chg = r.n !== base || r.m !== sBase ? "changed" : "";
-    const tw = Math.min(textW(text) + 4, avail), left = Math.max(0, Math.min(x, avail - tw));
-    let row = ends.findIndex(e => e + 4 <= left);
-    if (row < 0) row = ends.length;
-    ends[row] = left + tw;
-    out.push(`<span class="head-period ${chg}" style="left:${x}px;width:${width}px" title="${esc(md(r.a) + "〜" + md(r.z) + " " + text)}"></span>` +
-      `<span class="head-count ${chg}" style="left:${left}px;top:${top + row * 15}px;max-width:${avail}px">${esc(text)}</span>`);
+    const ra = r.a < from ? from : r.a, rz = r.z > end ? end : r.z, x = dayDiff(a, ra) * dw, w = (dayDiff(ra, rz) + 1) * dw;
+    const who = [r.m !== sBase ? "社員" + r.m + "名" : "", r.n !== nBase ? (isGai(ln) ? names + (vendorsBase(b, ln).length > 1 ? " 計" : " ") : "作業員") + r.n + "名" : ""].filter(Boolean).join(" ");
+    const fit = t => { const text = dspan(r.a, r.z) + " " + t;
+    const tw = Math.ceil(textW(text) * 1.08) + 14, cx = x + w / 2, left = Math.max(0, Math.min(cx - tw / 2, Math.max(avail, x + w) - tw));
+    const lo = Math.min(x, left), hi = Math.max(x + w, left + tw);
+    return { text, tw, cx, left, lo, hi, row: rows.findIndex(l => l.every(([p, q]) => hi + 4 <= p || lo >= q + 4)) }; };
+    // 略さずに今ある段へ入ればそのまま。入らなければ略してみる。それでも下の段になるなら、工程の幅に収まる限り略さない
+    let f = fit(who);
+    if (f.row < 0) { const g = fit(shortPeople(who)); if (g.row >= 0 || f.tw > avail) f = g; }
+    const { text, tw, cx, left, lo, hi } = f; let row = f.row;
+    if (row < 0) { row = rows.length; rows.push([]); }
+    rows[row].push([lo, hi]); put.push({ x, w, text, tw, left, row, px: Math.max(8, Math.min(tw - 8, cx - left)) });
   }
-  return { vary, html: out.join(""), height: top + ends.length * 15 + 5 };
+  if (!put.length) return { html: "", height: lblBtm };
+  const BH = 27, TOP = 11, up = put.some(p => p.row === 0);
+  const topOf = r => r === 0 ? TOP : up ? Math.max(TOP + BH, lblBtm) + (r - 1) * BH : lblBtm + 1 + (r - 1) * BH;
+  return { height: Math.max(lblBtm, ...put.map(p => topOf(p.row) + BH)) + 2, html: put.map(p => { const t = topOf(p.row);
+    return `<span class="hp-mark" style="left:${p.x}px;width:${p.w}px"></span>` +
+      (p.row ? `<span class="hp-ext" style="left:${p.x}px;width:${p.w}px;height:${t - 9 + 7}px"></span>` : "") +
+      `<span class="hp-arw" style="left:${p.x}px;width:${p.w}px;top:${t}px"></span>` +
+      `<span class="hp-box" style="left:${p.left}px;width:${p.tw}px;top:${t + 10}px;--px:${p.px}px">${esc(p.text)}</span>`; }).join("") };
 }
 /* 現場のたたみ（その人のブラウザだけに覚える） */
 const FOLD_KEY = "kotei_fold";
@@ -800,13 +812,13 @@ function renderChart() {
         lbl[b.id] = barLabel(b, avail[b.id], ln);
         used[b.id] = x + rAl[b.id];
       }
-      // 日別人数の文字は期間の開始位置に置き、短い期間が続く場合は段をずらす。
+      // 日ごとに変えた人数：工程線の文字はふだんの人数、変えた期間は矢印と吹き出し
       for (const b of bars) {
-        const d = dailyHeadLayout(b, ln, from, end, dw, rightAvail[b.id], 10);
-        if (!d) continue;
+        const d0 = dailyHeadLayout(b, ln, from, end, dw, rightAvail[b.id], 0, 0);
+        if (!d0) continue;
         avail[b.id] = rightAvail[b.id];
-        lbl[b.id] = barLabel({ ...b, _dailyDisplay: d.vary }, avail[b.id], ln);
-        daily[b.id] = dailyHeadLayout(b, ln, from, end, dw, avail[b.id], lbl[b.id].two ? 39 : 25);
+        lbl[b.id] = barLabel({ ...b, _dailyDisplay: true }, avail[b.id], ln);
+        daily[b.id] = dailyHeadLayout(b, ln, from, end, dw, avail[b.id], Math.min(avail[b.id], lblW(lbl[b.id].html)) + 4, lbl[b.id].two ? 40 : 26);
         delete rAl[b.id];
       }
       const lrh = Math.max(bars.some(b => lbl[b.id].two) ? rh + 14 : rh,
