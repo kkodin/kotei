@@ -46,8 +46,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* 指の操作は全部こちらで受ける（1本指＝選ぶ・動かす、2本指＝スクロール・ピンチ。app.js の touchDown／2本指） */
 #wrap { flex: 1; overflow: auto; position: relative; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #chart { position: relative; display: inline-block; min-width: 100%; zoom: var(--z, 1); }
-#flow, #list { touch-action: pan-x pan-y; }
-table.fl, #list table { zoom: var(--z, 1); }
+#flow, #list, #sum { touch-action: pan-x pan-y; }
+table.fl, #list table, #sum table { zoom: var(--z, 1); }
 .hrow { display: flex; position: sticky; z-index: 6; background: #fff; }
 .hrow.m { top: 0; }
 .hrow.m .corner { white-space: nowrap; overflow: hidden; }
@@ -183,6 +183,34 @@ table.fl.pdf td.over.dupx sup { color: #fff; }
 #list td.n { text-align: right; }
 .chip { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
 
+/* ---- 人数集計（sumtable.js。2026-12-19） ---- */
+body.tabsum :is(#bPrev, #inFrom, #inMonths, #toSep, #inTo, #bNext, #bToday), body.tabsum label:has(#inShowDone) { display: none; }
+.seg button { border-radius: 4px 0 0 4px; } .seg button + button { border-radius: 0 4px 4px 0; border-left: 0; }
+.seg button.on { background: var(--head); color: #fff; font-weight: bold; }
+#sumYm { display: inline-block; min-width: 7em; text-align: center; }
+.sumblank { background: #fff8e1; color: #8a5a00; border-color: #e0b040; font-size: 13px; padding: 2px 8px; }
+#sum { flex: 1; overflow: auto; }
+table.sumt { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+table.sumt th, table.sumt td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); height: 24px; padding: 0 4px; white-space: nowrap; background: #fff; }
+table.sumt td { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+table.sumt.whole td { min-width: 52px; }
+table.sumt thead { position: sticky; top: 0; z-index: 4; }
+table.sumt thead th { background: #eef2f6; font-weight: normal; text-align: center; }
+table.sumt thead tr:last-child th, table.sumt thead th[rowspan] { border-bottom: 2px solid #888; }
+table.sumt th.sn { position: sticky; left: 0; z-index: 2; width: 170px; min-width: 170px; max-width: 170px; white-space: normal; text-align: left; padding: 2px 8px; line-height: 1.3; }
+table.sumt th.sn small { font-weight: normal; color: #555; } table.sumt th.sn small.donemk { color: #fff; background: #8a96a3; padding: 0 3px; border-radius: 3px; }
+table.sumt th.sk { position: sticky; left: 170px; z-index: 2; width: 60px; min-width: 60px; font-weight: normal; text-align: center; border-right: 1px solid #9aa3ad; }
+table.sumt tbody tr.last > *, table.sumt tbody th.sn { border-bottom: 2px solid #8a96a3; }
+table.sumt .sun, table.sumt .hol { background: var(--sun); }
+table.sumt .sat { background: var(--sat); }
+table.sumt .today, table.sumt .now { background: var(--today); }
+table.sumt .st { border-left: 2px solid #8a96a3; min-width: 64px; font-weight: bold; background: #f3f6f9; }
+table.sumt td.none { text-align: left; padding: 12px; color: #666; }
+table.sumt tfoot { position: sticky; bottom: 0; z-index: 4; }
+table.sumt tfoot th, table.sumt tfoot td { font-weight: bold; background: #f3f6f9; }
+table.sumt tfoot tr:first-child > * { border-top: 2px solid #555; }
+table.sumt tfoot tr.all > :not(.sn) { border-top: 1px solid #8a96a3; background: #e6ecf2; }
+
 /* ---- 小窓 ---- */
 dialog { border: 1px solid #888; border-radius: 6px; padding: 0; min-width: 340px; max-width: 96vw; }
 /* 現場の設定は横に広がりすぎないように（2026-10-14 ユーザー指定） */
@@ -194,7 +222,7 @@ dialog h3 { margin: 0; padding: 10px 16px; background: var(--head); color: #fff;
 dialog:modal { max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; }
 /* 小窓が開いている間は後ろの画面を止める（2026-10-14 ユーザー：タブレットで小窓の外を触ると後ろがスクロールした） */
 html:has(dialog:modal), html:has(dialog:modal) body { overflow: hidden; overscroll-behavior: none; }
-html:has(dialog:modal) #wrap, html:has(dialog:modal) #flow, html:has(dialog:modal) #list { overflow: hidden; touch-action: none; }
+html:has(dialog:modal) #wrap, html:has(dialog:modal) #flow, html:has(dialog:modal) #list, html:has(dialog:modal) #sum { overflow: hidden; touch-action: none; }
 .dhead { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; background: var(--head); }
 .dhead h3 { flex: 1; min-width: 0; }
 .dhead h3:focus { outline: none; }
@@ -359,7 +387,9 @@ header .zoom #bZoom { min-width: 3.6em; }
   .ptitle { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; height: 22px; padding: 0 0 2px; box-sizing: border-box; }
   .ptitle b { font-size: 15px; }
   .pchart { position: relative; display: block; min-width: 0; }
-  .hrow, .corner, .sname, .llab, table.fl thead th, table.fl th.nm, table.fl tr.sec th, #list th { position: static !important; }
+  .hrow, .corner, .sname, .llab, table.fl thead th, table.fl th.nm, table.fl tr.sec th, #list th, table.sumt :is(thead, tfoot, th) { position: static !important; }
+  table.sumt tbody, table.sumt tfoot { break-inside: avoid; page-break-inside: avoid; }
+  table.sumt tfoot { display: table-row-group; }   /* 合計は最後のページだけ */
   #printPages .addsite, #printPages .corner .fold { display: none !important; }
   .site, table.fl tr, #list tr { break-inside: avoid; page-break-inside: avoid; }
   table.fl td { text-overflow: clip; }   /* 2026-11-27 印刷では人数を「1‥」にしない */

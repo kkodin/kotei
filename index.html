@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-title" content="社内工程">
-<link rel="stylesheet" href="app.css?v=Vr002 12/17 00:18">
+<link rel="stylesheet" href="app.css?v=Vr002 12/19 13:43">
 </head>
 <body>
 <header id="top">
@@ -21,6 +21,7 @@
     <button data-tab="chart" class="on">工程表</button>
     <button data-tab="flow">人の流れ</button>
     <button data-tab="list">一覧</button>
+    <button data-tab="sum">人数集計</button>
   </nav>
   <span class="grp">
     <button id="bPrev" class="sub" title="前へ（表示している長さの分）">◀</button>
@@ -61,7 +62,7 @@
     <span id="sync" class="sync"></span>
     <button id="bReload" class="sub" title="ほかの人の書き込みを読み直す">↻ 最新にする</button>
     <span id="who"></span>
-    <span id="ver" class="ver" title="いま開いている版。新しい版が出たら Ctrl+F5">Vr002 12/17 00:18</span>
+    <span id="ver" class="ver" title="いま開いている版。新しい版が出たら Ctrl+F5">Vr002 12/19 13:43</span>
   </span>
 </header>
 
@@ -97,6 +98,18 @@
     <input type="search" id="inListQ" placeholder="現場・作業・社員で絞る">
   </div>
   <div id="list"></div>
+</main>
+
+<!-- 人数集計（2026-12-19 ユーザー：社員・従業員・外注の集計表。1か月分・全工程分）sumtable.js -->
+<main id="pSum" hidden>
+  <div class="listbar">
+    <span class="seg"><button type="button" id="sumMonthly" class="sub small" title="日ごとの人数と月の計">1か月</button><button type="button" id="sumWhole" class="sub small" title="最初の工程から最後の工程まで、月ごとの延べ人数と総計">全工程</button></span>
+    <span id="sumNav" class="seg2"><button type="button" id="sumPrev" class="sub small" title="前の月">◀</button> <b id="sumYm"></b> <button type="button" id="sumNext" class="sub small" title="次の月">▶</button> <button type="button" id="sumNow" class="sub small">今月</button></span>
+    <label title="終わった現場の人数も集計に入れる（自分の画面だけ）"><input type="checkbox" id="inSumDone"> 完了した現場も入れる</label>
+    <button type="button" id="sumBlank" class="sumblank" hidden></button>
+    <span class="note">工程表の予定から数えた延べ人数（1人が1日＝1人日）。休工日は数えません</span>
+  </div>
+  <div id="sum"><div id="sumBody"></div></div>
 </main>
 
 <!-- バーの小窓 -->
@@ -310,11 +323,12 @@
 
 <script src="lib/msal-browser.min.js"></script>
 <script src="common/master.js"></script>
-<script src="config.js?v=Vr002 12/17 00:18"></script>
-<script src="app.js?v=Vr002 12/17 00:18"></script>
-<script src="weekxlsx.js?v=Vr002 12/17 00:18"></script>
-<script src="chartxlsx.js?v=Vr002 12/17 00:18"></script>
-<script src="kikailink.js?v=Vr002 12/17 00:18"></script>
+<script src="config.js?v=Vr002 12/19 13:43"></script>
+<script src="app.js?v=Vr002 12/19 13:43"></script>
+<script src="weekxlsx.js?v=Vr002 12/19 13:43"></script>
+<script src="chartxlsx.js?v=Vr002 12/19 13:43"></script>
+<script src="kikailink.js?v=Vr002 12/19 13:43"></script>
+<script src="sumtable.js?v=Vr002 12/19 13:43"></script>
 <script src="common/appmenu.js"></script>
 </body>
 </html>

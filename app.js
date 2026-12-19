@@ -1105,7 +1105,7 @@ function siteCands() {
 }
 
 function render() {
-  if (S.tab === "chart") renderChart(); else if (S.tab === "flow") renderFlow(); else renderList();
+  if (S.tab === "chart") renderChart(); else if (S.tab === "flow") renderFlow(); else if (S.tab === "sum") renderSum(); else renderList();
   showOnly();
   // 候補（マスタ＋入力済み）
   $("staffList").innerHTML = namesFor("社員").map(n => `<option value="${esc(n)}">`).join("");
@@ -2338,7 +2338,8 @@ $("tabs").addEventListener("click", e => {
   S.tab = t;
   try { localStorage.setItem("kotei_tab", t); } catch (e) { }
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  $("pChart").hidden = t !== "chart"; $("pFlow").hidden = t !== "flow"; $("pList").hidden = t !== "list";
+  $("pChart").hidden = t !== "chart"; $("pFlow").hidden = t !== "flow"; $("pList").hidden = t !== "list"; $("pSum").hidden = t !== "sum";
+  document.body.classList.toggle("tabsum", t === "sum");   // 人数集計は期間を自分で持つので、上の期間の操作を隠す
   $("inLabor").parentElement.hidden = t !== "chart";
   render();
 });
@@ -2386,7 +2387,7 @@ function toast(msg, ms = 3000) {
    倍率はその人のブラウザに覚える（kotei_zoom）。CSS の zoom を表（#chart・人の流れ・一覧の表）にかける ---------- */
 let ZOOM = 1;
 try { ZOOM = Math.min(2, Math.max(0.4, +localStorage.getItem("kotei_zoom") || 1)); } catch (e) { }
-const scroller = () => S.tab === "chart" ? $("wrap") : S.tab === "flow" ? $("flow") : $("list");
+const scroller = () => S.tab === "chart" ? $("wrap") : S.tab === "flow" ? $("flow") : S.tab === "sum" ? $("sum") : $("list");
 function applyZoom() {
   document.documentElement.style.setProperty("--z", ZOOM);
   // 拡大したときも現場名・工種名の列は広げない（2026-10-14 ユーザー指定）：左の列だけ 1/倍率 をかけて、見た目を 100% のままにする。縮小のときは一緒に縮む
@@ -2455,7 +2456,7 @@ applyZoom();
 let g2 = null;
 const dist2 = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const mid2 = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
-["wrap", "flow", "list"].forEach(id => {
+["wrap", "flow", "list", "sum"].forEach(id => {
   const sc = $(id);
   sc.addEventListener("touchstart", e => {
     if (e.touches.length !== 2) { if (e.touches.length > 2) g2 = null; return; }
@@ -2670,7 +2671,7 @@ function preparePrint() {
   const tabName = { chart: "全体工程表", flow: "人の流れ", list: "工程の一覧" }[S.tab];
   const out = $("printPages");
   out.innerHTML = "";
-  if (P.fmt === "week") {
+  if (P.fmt === "week" && S.tab !== "sum") {
     const z = Math.min(W / WK_W, ((h - PAGE_MM * 2) * 96 / 25.4) * 0.97 / WK_H);
     for (const s of shownSitesOf(P.sites)) {
       const div = document.createElement("div");
@@ -2679,6 +2680,8 @@ function preparePrint() {
       div.firstElementChild.style.zoom = z.toFixed(4);
       out.appendChild(div);
     }
+  } else if (S.tab === "sum") {
+    printSum(out, W, H);
   } else if (S.tab === "list") {
     // 一覧は横に合わせて縮めるだけ（縦は続けて次のページへ）
     S.print = P; renderList();
@@ -2732,6 +2735,7 @@ window.addEventListener("afterprint", afterPrint);
    期間（はじめは画面の期間）・現場（チェック。はじめは画面に出ている現場）・用紙・ページの分け方（期間を n ページ・現場を n ページ）を選んで「印刷する」 */
 const PRINT_OFF_KEY = "kotei_printOff";   // 前に外した現場（その人のブラウザに覚える）
 $("bPrint").onclick = () => {
+  if (S.tab === "sum") { window.print(); return; }   // 人数集計は出ている表をそのまま（用紙は前に選んだ大きさ）
   const { from, end } = range();
   $("pFrom").value = from; $("pTo").value = end;
   let off = [];
