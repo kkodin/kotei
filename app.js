@@ -354,7 +354,12 @@ const staffOwn = b => !!(b && b.社員 && b.社員.length);
 const staffBase = (b, ln) => staffOwn(b) ? b.社員 : [];
 const laneStaffN = ln => !ln ? 0 : ln.社員数 != null ? (+ln.社員数 || 0) : ((ln.社員 || []).length);
 // 名前の無い社員の人数（バーに名前が無いときの工種の社員数。「全員来ない」日は 0）
+/* 社員の日ごとの人数（2026-12-19 ユーザー：作業員と同じように社員にも）。バー.社員数日＝{ "YYYY-MM-DD": "2" }（その日だけの人数。無い日はふだんの人数）。
+   入れた日は、前の版の社員の名前・来ない日よりこちらを優先する */
+const stfOv = (b, k) => { const t = b && b.社員数日 && b.社員数日[k]; if (t == null || t === "") return null; const p = parseHead(t); return p ? p.total : null; };
+const stfDays = b => Object.keys((b && b.社員数日) || {}).sort();
 function staffAnonAt(b, k, ln) {
+  const ov = stfOv(b, k); if (ov != null) return ov;
   if (staffOwn(b)) return 0;
   if (((b && b.不在) || []).some(r => !r.社員 && k >= r.開始 && k <= r.終了)) return 0;
   return staffBaseN(b, ln);
@@ -364,6 +369,7 @@ const staffAnonTxt = (b, ln) => !staffOwn(b) && staffBaseN(b, ln) ? "社員" + s
 // その日の社員の人数（xs＝[{b, ln}]）：名前のある人は重ねず、名前の無い人は足す
 const staffCount = (xs, k) => new Set(xs.flatMap(x => staffAt(x.b, k, x.ln).map(nk))).size + xs.reduce((a, x) => a + staffAnonAt(x.b, k, x.ln), 0);
 function staffAt(b, k, ln) {
+  if (stfOv(b, k) != null) return [];   // 人数で数える
   let st = [...staffBase(b, ln)];
   for (const r of (b && b.不在) || []) {
     if (!(k >= r.開始 && k <= r.終了)) continue;
@@ -510,9 +516,10 @@ const staffBaseN = (b, ln) => b && b.社員数 != null && b.社員数 !== "" ? +
 const ownAt = (b, k, ln) => { if (!isGai(ln)) { const d = dayOv(b, k); if (d != null) return d; } return workersBase(b, ln); };
 const gaiAt = (b, k, ln) => { if (isGai(ln)) { const d = dayOv(b, k); if (d != null) return d; } return vendorsBase(b, ln).reduce((a, v) => a + (+v.人数 || 0), 0); };
 // バーに出す人数（2026-11-18 夜 ユーザー：社員〇名 作業員〇名 外注業者名 〇名 に統一。1+2名 の書き方は廃止）。日ごとに変えた日があれば ※
-const staffLabel = (b, ln) => { const n = staffOwn(b) ? b.社員.length : staffBaseN(b, ln); return n ? "社員" + n + "名" : ""; };
+const staffUsual = (b, ln) => staffOwn(b) ? b.社員.length : staffBaseN(b, ln);   // ふだんの社員の人数
+const staffLabel = (b, ln) => { if (b._dailyDisplay && b._dailyDisplay.s) return "社員（日別人数）"; const n = staffUsual(b, ln), mk = stfDays(b).length ? "※" : ""; return n || mk ? "社員" + n + "名" + mk : ""; };
 const headLabel = (b, ln) => {
-  if (b._dailyDisplay) return isGai(ln) ? "外注（日別人数）" : ["作業員（日別人数）", ...vendorsBase(b, ln).filter(v => v.業者 || +v.人数).map(v => (v.業者 || "外注") + " " + (+v.人数 || 0) + "名")].join(" ");
+  if (b._dailyDisplay && b._dailyDisplay.w) return isGai(ln) ? "外注（日別人数）" : ["作業員（日別人数）", ...vendorsBase(b, ln).filter(v => v.業者 || +v.人数).map(v => (v.業者 || "外注") + " " + (+v.人数 || 0) + "名")].join(" ");
   const mk = dayHeads(b).length ? "※" : "", w = workersBase(b, ln), parts = [];
   if (w || (mk && !isGai(ln))) parts.push("作業員" + w + "名" + (isGai(ln) ? "" : mk));
   vendorsBase(b, ln).filter(v => v.業者 || +v.人数).forEach((v, i) => parts.push((v.業者 || "外注") + (+v.人数 ? " " + v.人数 + "名" : "") + (isGai(ln) && i === 0 ? mk : "")));
@@ -611,6 +618,7 @@ function peopleTitle(b, ln) {
   const w = workersBase(b, ln), vs = vendorsBase(b, ln).filter(v => v.業者 || +v.人数), vOwn = Array.isArray(b.外注) || (isGai(ln) && headOwn(b) !== "");
   const lane = "（工種の人数）";
   return (st ? "\n社員：" + st + "名" + (sOwn ? "" : lane) : "") +
+    (stfDays(b).length ? "\n日ごとの社員の人数：" + stfDays(b).map(k => md(k) + " " + (stfOv(b, k) || 0) + "名").join("、") : "") +
     ((b.不在 || []).length ? "\n来ない日：" + b.不在.map(absTxt).join("、") : "") +
     (w ? "\n作業員：" + w + "名" + (workersOwn(b) ? "" : lane) : "") +
     vs.map(v => "\n外注：" + (v.業者 || "外注") + " " + (+v.人数 || 0) + "名" + (vOwn ? "" : lane)).join("") +
@@ -630,31 +638,35 @@ function packLane(bars) {
 
 // 表示だけを人数別に区切る。元の工程は1本のままなので編集・移動・保存は従来どおり。
 function dailyHeadLayout(b, ln, from, end, dw, avail, top) {
-  if (!dayHeads(b).some(k => k >= b.開始 && k <= b.終了 && dayOv(b, k) != null && barWorks(ln, b, k))) return null;
+  const inBar = k => k >= b.開始 && k <= b.終了 && barWorks(ln, b, k);
+  if (!dayHeads(b).some(k => inBar(k) && dayOv(b, k) != null) && !stfDays(b).some(k => inBar(k) && stfOv(b, k) != null)) return null;
   const base = isGai(ln) ? vendorsBase(b, ln).reduce((n, v) => n + (+v.人数 || 0), 0) : workersBase(b, ln);
-  const runs = [];
+  const sBase = staffUsual(b, ln), runs = [];   // 社員（m）と 作業員・外注（n）のどちらかが変わる所で区切る
   for (let k = b.開始; k <= b.終了; k = dayAdd(k, 1)) {
     if (!barWorks(ln, b, k)) continue;
-    const n = isGai(ln) ? gaiAt(b, k, ln) : ownAt(b, k, ln), last = runs[runs.length - 1];
-    if (!last || last.n !== n) runs.push({ a: last ? k : b.開始, z: b.終了, n });
-    if (last && last.n !== n) last.z = dayAdd(k, -1);
+    const n = isGai(ln) ? gaiAt(b, k, ln) : ownAt(b, k, ln), m = stfOv(b, k) ?? sBase, last = runs[runs.length - 1];
+    const cut = last && (last.n !== n || last.m !== m);
+    if (!last || cut) runs.push({ a: last ? k : b.開始, z: b.終了, n, m });
+    if (cut) last.z = dayAdd(k, -1);
   }
-  if (!runs.some(r => r.n !== base)) return null;
+  const vary = { s: runs.some(r => r.m !== sBase), w: runs.some(r => r.n !== base) };
+  if (!vary.s && !vary.w) return null;
   const a = b.開始 < from ? from : b.開始, ends = [], out = [];
   const names = [...new Set(vendorsBase(b, ln).map(v => v.業者 || "外注"))].join("・");
   for (const r of runs) {
     if (r.z < from || r.a > end) continue;
     const ra = r.a < from ? from : r.a, rz = r.z > end ? end : r.z;
     const x = dayDiff(a, ra) * dw, width = (dayDiff(ra, rz) + 1) * dw;
-    const text = (isGai(ln) ? names + (vendorsBase(b, ln).length > 1 ? " 計" : " ") : "作業員") + r.n + "名";
+    const text = [vary.s ? "社員" + r.m + "名" : "", vary.w ? (isGai(ln) ? names + (vendorsBase(b, ln).length > 1 ? " 計" : " ") : "作業員") + r.n + "名" : ""].filter(Boolean).join(" ");
+    const chg = r.n !== base || r.m !== sBase ? "changed" : "";
     const tw = Math.min(textW(text) + 4, avail), left = Math.max(0, Math.min(x, avail - tw));
     let row = ends.findIndex(e => e + 4 <= left);
     if (row < 0) row = ends.length;
     ends[row] = left + tw;
-    out.push(`<span class="head-period ${r.n !== base ? "changed" : ""}" style="left:${x}px;width:${width}px" title="${esc(md(r.a) + "〜" + md(r.z) + " " + text)}"></span>` +
-      `<span class="head-count ${r.n !== base ? "changed" : ""}" style="left:${left}px;top:${top + row * 15}px;max-width:${avail}px">${esc(text)}</span>`);
+    out.push(`<span class="head-period ${chg}" style="left:${x}px;width:${width}px" title="${esc(md(r.a) + "〜" + md(r.z) + " " + text)}"></span>` +
+      `<span class="head-count ${chg}" style="left:${left}px;top:${top + row * 15}px;max-width:${avail}px">${esc(text)}</span>`);
   }
-  return { html: out.join(""), height: top + ends.length * 15 + 5 };
+  return { vary, html: out.join(""), height: top + ends.length * 15 + 5 };
 }
 /* 現場のたたみ（その人のブラウザだけに覚える） */
 const FOLD_KEY = "kotei_fold";
@@ -793,7 +805,7 @@ function renderChart() {
         const d = dailyHeadLayout(b, ln, from, end, dw, rightAvail[b.id], 10);
         if (!d) continue;
         avail[b.id] = rightAvail[b.id];
-        lbl[b.id] = barLabel({ ...b, _dailyDisplay: true }, avail[b.id], ln);
+        lbl[b.id] = barLabel({ ...b, _dailyDisplay: d.vary }, avail[b.id], ln);
         daily[b.id] = dailyHeadLayout(b, ln, from, end, dw, avail[b.id], lbl[b.id].two ? 39 : 25);
         delete rAl[b.id];
       }
@@ -1230,7 +1242,7 @@ function shiftBarCopy(b, dd) {
   c.id = newId("b"); c.開始 = dayAdd(b.開始, dd); c.終了 = dayAdd(b.終了, dd);
   if (b.休み) c.休み = sh(b.休み);
   if (b.出勤) c.出勤 = sh(b.出勤);
-  if (b.人数日) c.人数日 = Object.fromEntries(Object.entries(b.人数日).map(([k, v]) => [dayAdd(k, dd), v]));
+  for (const f of ["人数日", "社員数日"]) if (b[f]) c[f] = Object.fromEntries(Object.entries(b[f]).map(([k, v]) => [dayAdd(k, dd), v]));
   stamp(c);
   return c;
 }
@@ -1586,7 +1598,7 @@ const splitNames = s => s.split(/[、,，・\n]+/).map(x => x.trim()).filter(Boo
 const toHalf = s => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 
 function openBar(site, b, init) {
-  barCtx = { siteId: site.id, barId: b ? b.id : null, 休み: [...((b && b.休み) || [])], 出勤: [...((b && b.出勤) || [])], 人数日: { ...((b && b.人数日) || {}) } };
+  barCtx = { siteId: site.id, barId: b ? b.id : null, 休み: [...((b && b.休み) || [])], 出勤: [...((b && b.出勤) || [])], 人数日: { ...((b && b.人数日) || {}) }, 社員数日: { ...((b && b.社員数日) || {}) } };
   const v = b || { 段: init.段, 開始: init.開始, 終了: init.終了, 作業: "", 社員: [], 人数: "", 色: lastColor, メモ: "" };
   $("dBarTtl").textContent = b ? "工程を直す" : "工程を足す";
   $("dBarSite").textContent = nm(site);
@@ -1629,9 +1641,12 @@ function readBarForm() {
   const base = gai ? gaiTot : wk != null ? wk : workersBase({}, ln);
   const hd = {};
   for (const [k, t] of Object.entries(barCtx.人数日 || {})) { const q = parseHead(t); if (k >= a && k <= z && q && q.total !== base) hd[k] = String(q.total); }
+  // 社員も同じ
+  const sBase = stf != null ? stf : laneStaffN(ln), sd = {};
+  for (const [k, t] of Object.entries(barCtx.社員数日 || {})) { const q = parseHead(t); if (k >= a && k <= z && q && q.total !== sBase) sd[k] = String(q.total); }
   return {
     段: $("bLane").value, 作業: $("bWork").value.trim(), 開始: a, 終了: z,
-    社員: undefined, 不在: undefined, 社員数: stf, 作業員: wk, 外注: gaiList,
+    社員: undefined, 不在: undefined, 社員数: stf, 社員数日: Object.keys(sd).length ? sd : undefined, 作業員: wk, 外注: gaiList,
     従業員: [...new Set(splitNames($("bEmp").value).map(x => resolveName(x, namesFor("従業員"))))],
     // バー.人数 は前の版・ほかのアプリ向け（外注だけの工種は外注の合計、ほかは作業員）
     人数: gai ? (gaiList ? gaiTot : "") : wk != null ? wk : "", 人数内訳: undefined, 人数日: Object.keys(hd).length ? hd : undefined,
@@ -1778,7 +1793,8 @@ function copyBarForm() {
   if (z < a) [a, z] = [z, a];
   const dd = dayDiff(a, z) + 1, sh = k => dayAdd(k, dd);
   barCtx = { siteId: barCtx.siteId, barId: null, 休み: barCtx.休み.map(sh), 出勤: barCtx.出勤.map(sh),
-    人数日: Object.fromEntries(Object.entries(barCtx.人数日 || {}).map(([k, v]) => [sh(k), v])) };
+    人数日: Object.fromEntries(Object.entries(barCtx.人数日 || {}).map(([k, v]) => [sh(k), v])),
+    社員数日: Object.fromEntries(Object.entries(barCtx.社員数日 || {}).map(([k, v]) => [sh(k), v])) };
   $("bFrom").value = sh(a); $("bTo").value = sh(z);
   $("dBarTtl").textContent = "工程を足す（コピー）";
   $("dBarWho").textContent = "コピーです。工種・日付を直して「保存」すると新しい工程になります（元の工程はそのまま）。";
@@ -1831,9 +1847,14 @@ $("bGaiRows").addEventListener("input", e => {
 function showHeadInfo() {
   let a = $("bFrom").value, z = $("bTo").value;
   if (z < a) [a, z] = [z, a];
-  const ks = Object.keys(barCtx.人数日 || {}).filter(k => k >= a && k <= z);
-  $("bHeadInfo").textContent = ks.length ? `日ごとに変えた日 ${ks.length}日（${ks.sort().slice(0, 3).map(md).join("・")}${ks.length > 3 ? "…" : ""}）` : "";
+  for (const [f, id] of [["人数日", "bHeadInfo"], ["社員数日", "bStfHeadInfo"]]) {
+  const ks = Object.keys(barCtx[f] || {}).filter(k => k >= a && k <= z);
+  $(id).textContent = ks.length ? `日ごとに変えた日 ${ks.length}日（${ks.sort().slice(0, 3).map(md).join("・")}${ks.length > 3 ? "…" : ""}）` : "";
+  }
 }
+/* 日ごとの人数の小窓は 作業員（外注だけの工種は外注）と 社員 で同じものを使う。headFor＝barCtx のどちらを直すか */
+let headFor = "人数日";
+const headWho = () => headFor === "社員数日" ? "社員" : isGai(calLane()) ? "外注" : "作業員";
 ["bFrom", "bTo"].forEach(id => $(id).addEventListener("change", showHeadInfo));
 function drawHeadCal() {
   let a = $("bFrom").value, z = $("bTo").value;
@@ -1849,8 +1870,8 @@ function drawHeadCal() {
       const hol = holidayOf(k), wd = dayDow(k), num = `<span class="${hol || wd === 0 ? "red" : wd === 6 ? "blue" : ""}">${+k.slice(8)}</span>`;
       if (k < a || k > z) { h.push(`<div class="cald out">${num}</div>`); continue; }
       if (!barWorks(ln, b, k)) { h.push(`<div class="cald hd hoff" title="休み">${num}<i>休</i></div>`); continue; }
-      const v0 = barCtx.人数日[k], v = v0 == null || v0 === "" ? "" : String((parseHead(v0) || { total: v0 }).total);   // 前の "2+4" は 6
-      h.push(`<div class="cald hd ${v ? "ov" : ""}">${num}<input type="text" inputmode="tel" data-k="${k}" value="${esc(v)}" placeholder="${esc(ph)}" title="${esc(md(k) + "の" + (isGai(ln) ? "外注" : "作業員") + "の人数（空＝ふだん " + ph + "名）")}"></div>`);
+      const v0 = barCtx[headFor][k], v = v0 == null || v0 === "" ? "" : String((parseHead(v0) || { total: v0 }).total);   // 前の "2+4" は 6
+      h.push(`<div class="cald hd ${v ? "ov" : ""}">${num}<input type="text" inputmode="tel" data-k="${k}" value="${esc(v)}" placeholder="${esc(ph)}" title="${esc(md(k) + "の" + headWho() + "の人数（空＝ふだん " + ph + "名）")}"></div>`);
     }
     h.push(`</div></div>`);
   }
@@ -1860,6 +1881,7 @@ function drawHeadCal() {
 // 日ごとの人数の「ふだん」：作業員（外注だけの工種は外注の合計）
 function headBase() {
   const ln = calLane(), t = toHalf($("bNum").value).trim();
+  if (headFor === "社員数日") { const s = toHalf($("bStf").value).trim(); return s !== "" ? parseInt(s, 10) || 0 : laneStaffN(ln); }
   if (isGai(ln)) return getGaiRows().reduce((a, v) => a + v.人数, 0);
   return t !== "" ? parseInt(t, 10) || 0 : workersBase({}, ln);
 }
@@ -1882,12 +1904,15 @@ $("headBody").addEventListener("input", e => {
   if (t !== i.value) i.value = t;
   sumHeadCal();
 });
-$("bHeadBtn").onclick = () => {
+function openHead(f) {
+  headFor = f;
   if (!$("bFrom").value || !$("bTo").value) { alert("先に開始と終了を入れてください。"); return; }
-  $("dHeadTtl").textContent = "日ごとの" + (isGai(calLane()) ? "外注" : "作業員") + "の人数　" + ($("bWork").value || "（作業名なし）");
+  $("dHeadTtl").textContent = "日ごとの" + headWho() + "の人数　" + ($("bWork").value || "（作業名なし）");
   drawHeadCal();
   openDlg($("dHead"));
-};
+}
+$("bHeadBtn").onclick = () => openHead("人数日");
+$("bStfHeadBtn").onclick = () => openHead("社員数日");
 $("bHeadReset").onclick = () => { $("headBody").querySelectorAll("input[data-k]").forEach(i => { i.value = ""; }); sumHeadCal(); };
 $("bHeadCancel").onclick = () => $("dHead").close();
 $("fHead").addEventListener("submit", e => {
@@ -1896,9 +1921,9 @@ $("fHead").addEventListener("submit", e => {
   const bad = ins.find(i => i.value.trim() && !parseHead(i.value));
   if (bad) { alert(md(bad.dataset.k) + " の人数が数字ではありません（例：3、0）。"); bad.focus(); return; }
   // 欄の無い日（休みの日など）に前から入っていた分は残す（休みを戻したときのため。期間の外はバーの保存で捨てる）
-  const keep = Object.fromEntries(Object.entries(barCtx.人数日).filter(([k]) => !ins.some(i => i.dataset.k === k)));
+  const keep = Object.fromEntries(Object.entries(barCtx[headFor]).filter(([k]) => !ins.some(i => i.dataset.k === k)));
   for (const i of ins) if (i.value.trim()) keep[i.dataset.k] = String(parseHead(i.value).total);
-  barCtx.人数日 = keep;
+  barCtx[headFor] = keep;
   $("dHead").close();
   showHeadInfo();
 });
