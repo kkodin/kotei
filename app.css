@@ -178,6 +178,11 @@ table.fl.pdf td.over.dupx sup { color: #fff; }
 #list table { border-collapse: collapse; margin-top: 8px; }
 #list th, #list td { border: 1px solid var(--line); padding: 4px 8px; font-size: 14px; white-space: nowrap; }
 #list th { background: #eef2f6; position: sticky; top: 0; }
+#list th[data-sort] { cursor: pointer; user-select: none; }
+#list th[data-sort]:hover { background: #dbe6f1; }
+#list th[data-sort].on { background: #cfe0f1; color: var(--head); }
+#list th i { font-style: normal; font-size: 11px; margin-left: 4px; color: #aab4bf; }
+#list th.on i { color: var(--head); }
 #list tr.r { cursor: pointer; }
 #list tr.r:hover { background: #eef4fb; }
 #list td.n { text-align: right; }
@@ -394,6 +399,7 @@ header .zoom #bZoom { min-width: 3.6em; }
   table.sumt tbody, table.sumt tfoot { break-inside: avoid; page-break-inside: avoid; }
   table.sumt tfoot { display: table-row-group; }   /* 合計は最後のページだけ */
   #printPages .addsite, #printPages .corner .fold { display: none !important; }
+  #printPages th[data-sort] i { display: none; }
   .site, table.fl tr, #list tr { break-inside: avoid; page-break-inside: avoid; }
   table.fl td { text-overflow: clip; }   /* 2026-11-27 印刷では人数を「1‥」にしない */
   .bar.sel .stripe { outline: none; }

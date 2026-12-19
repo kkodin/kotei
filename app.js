@@ -897,6 +897,20 @@ function fitLaneWidth() {
 }
 
 /* ---------- 一覧 ---------- */
+/* 列ごとの並べ替え（2026-12-19 ユーザー）。見出しを押すたびに 昇順 → 降順 → もとの順（開始日順）。空の欄はどちらの向きでも最後。
+   自分の画面だけに覚える（kotei_listSort）。印刷も同じ並び */
+const LIST_COLS = [["site", "現場", r => nm(r.s)], ["lane", "段", r => r.ln ? laneName(r.ln) : ""], ["work", "作業", r => r.b.作業 || ""],
+  ["from", "開始", r => r.b.開始], ["to", "終了", r => r.b.終了], ["days", "日数", r => dayDiff(r.b.開始, r.b.終了) + 1],
+  ["staff", "社員", r => (staffOwn(r.b) ? r.b.社員.length : staffBaseN(r.b, r.ln)) || ""], ...(SHOW_EMP ? [["emp", "従業員", r => (r.b.従業員 || []).join("・")]] : []),
+  ["head", "作業員・外注", r => workersBase(r.b, r.ln) + vendorsBase(r.b, r.ln).reduce((a, v) => a + (+v.人数 || 0), 0) || ""],
+  ["memo", "メモ", r => r.b.メモ || ""], ["upd", "更新", r => (r.b.更新 && r.b.更新.だれ) || ""]];
+let listSort = null;   // { key, dir: 1 | -1 }
+try { const v = JSON.parse(localStorage.getItem("kotei_listSort")); if (v && LIST_COLS.some(c => c[0] === v.key)) listSort = { key: v.key, dir: v.dir === -1 ? -1 : 1 }; } catch (e) { }
+function sortListBy(key) {
+  listSort = !listSort || listSort.key !== key ? { key, dir: 1 } : listSort.dir === 1 ? { key, dir: -1 } : null;
+  try { localStorage.setItem("kotei_listSort", JSON.stringify(listSort)); } catch (e) { }
+  renderList();
+}
 function renderList() {
   const { from, end } = range();
   const only = $("inListRange").checked, q = $("inListQ").value.trim();
@@ -909,8 +923,14 @@ function renderList() {
     rows.push({ s, b, ln });
   }
   rows.sort((x, y) => x.b.開始.localeCompare(y.b.開始) || (x.s.並び ?? 0) - (y.s.並び ?? 0));
+  if (listSort) {
+    const get = LIST_COLS.find(c => c[0] === listSort.key)[2], v = new Map(rows.map(r => [r, get(r)]));
+    rows.sort((x, y) => { const a = v.get(x), b = v.get(y);   // 同じ値は開始日順のまま（安定な並べ替え）
+      if (a === "" || b === "") return (a === "") - (b === "");
+      return listSort.dir * (typeof a === "number" ? a - b : a.localeCompare(b, "ja", { numeric: true })); });
+  }
   const tot = rows.reduce((a, r) => a + (dayDiff(r.b.開始, r.b.終了) + 1), 0);
-  $("list").innerHTML = `<table><tr><th>現場</th><th>段</th><th>作業</th><th>開始</th><th>終了</th><th>日数</th><th>社員</th>${SHOW_EMP ? "<th>従業員</th>" : ""}<th>作業員・外注</th><th>メモ</th><th>更新</th></tr>` +
+  $("list").innerHTML = `<table><tr>${LIST_COLS.map(([k, t]) => { const on = listSort && listSort.key === k; return `<th data-sort="${k}" class="${on ? "on" : ""}" title="押すと並べ替え（昇順 → 降順 → もとの開始日順）">${t}<i>${on ? (listSort.dir === 1 ? "▲" : "▼") : "↕"}</i></th>`; }).join("")}</tr>` +
     rows.map(({ s, b, ln }) => `<tr class="r" data-site="${esc(s.id)}" data-bar="${esc(b.id)}"><td>${esc(nm(s))}</td><td>${esc(ln ? laneName(ln) : "")}</td>` +
       `<td><span class="chip" style="background:${laneCol(ln)}"></span>${esc(b.作業)}</td><td>${md(b.開始)}（${WD[dayDow(b.開始)]}）</td><td>${md(b.終了)}（${WD[dayDow(b.終了)]}）</td>` +
       `<td class="n">${dayDiff(b.開始, b.終了) + 1}</td><td>${esc(staffLabel(b, ln))}${(b.不在 || []).length ? `<small class="note" title="${esc(b.不在.map(absTxt).join("\n"))}">（来ない日あり）</small>` : ""}</td>${SHOW_EMP ? `<td>${esc((b.従業員 || []).join("・"))}</td>` : ""}<td class="n">${esc(headLabel(b, ln))}</td>` +
@@ -2384,6 +2404,8 @@ $("flow").addEventListener("click", e => {
   openBar(s, s.バー.find(b => b.id === td.dataset.bar));
 });
 $("list").addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]");
+  if (th) { sortListBy(th.dataset.sort); return; }
   const tr = e.target.closest("tr.r");
   if (!tr) return;
   const s = S.files[fileOfSite(tr.dataset.site)].doc;
