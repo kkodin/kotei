@@ -906,6 +906,37 @@ const LIST_COLS = [["site", "現場", r => nm(r.s)], ["lane", "段", r => r.ln ?
   ["memo", "メモ", r => r.b.メモ || ""], ["upd", "更新", r => (r.b.更新 && r.b.更新.だれ) || ""]];
 let listSort = null;   // { key, dir: 1 | -1 }
 try { const v = JSON.parse(localStorage.getItem("kotei_listSort")); if (v && LIST_COLS.some(c => c[0] === v.key)) listSort = { key: v.key, dir: v.dir === -1 ? -1 : 1 }; } catch (e) { }
+/* フィルタ（2026-12-19 ユーザー：現場別・業者別等）。組み合わせは「かつ」。候補は、ほかのフィルタで残る工程にあるものだけ（件数付き）。
+   絞ったことを忘れて「工程が無い」とならないよう、覚えない（開き直すと全部出る）。値は [キー, 表示名] の並び */
+const LIST_NOVEN = "\u0000none";
+const LIST_FILTERS = { site: ["現場", r => [[r.s.id, nm(r.s)]]],
+  ven: ["業者", r => { const v = vendorsBase(r.b, r.ln).filter(x => x.業者 || +x.人数).map(x => String(x.業者 || "").trim() || "業者名なし"); return v.length ? v.map(n => [venKey(n), n]) : [[LIST_NOVEN, "（外注なし）"]]; }],
+  tanto: ["担当", r => r.s.担当 ? [[nk(r.s.担当), r.s.担当]] : [[LIST_NOVEN, "（担当なし）"]]],
+  work: ["工種", r => { const w = laneWork(r.ln); return w ? [[venKey(w), w]] : [[LIST_NOVEN, "（工種名なし）"]]; }],
+  kubun: ["昼夜", r => [[laneKubun(r.ln), laneKubun(r.ln)]]] };
+let listFil = {};   // { site: キー, … }
+const listFilOk = (r, skip) => Object.entries(listFil).every(([f, v]) => f === skip || LIST_FILTERS[f][1](r).some(([k]) => k === v));
+function listFilterUi(rows) {
+  document.querySelectorAll("#listFilters select").forEach(sel => {
+    const f = sel.dataset.f, [label, get] = LIST_FILTERS[f], cur = listFil[f], m = new Map();
+    for (const r of rows) if (listFilOk(r, f)) for (const [k, t] of new Map(get(r))) { const o = m.get(k) || { t, n: 0 }; o.n++; m.set(k, o); }
+    if (cur != null && !m.has(cur)) m.set(cur, { t: sel.dataset.txt || "", n: 0 });   // 期間を変えて0件になっても、選んだものは残す
+    const ops = [...m].sort((a, b) => (a[0] === LIST_NOVEN) - (b[0] === LIST_NOVEN) || a[1].t.localeCompare(b[1].t, "ja", { numeric: true }));
+    const html = `<option value="">${label}：すべて</option>` + ops.map(([k, o]) => `<option value="${esc(k === LIST_NOVEN ? "-none-" : "=" + k)}">${label}：${esc(o.t)}（${o.n}）</option>`).join("");
+    if (sel._html !== html) { sel.innerHTML = html; sel._html = html; }   // 選んでいる途中で作り直さない
+    sel.value = cur == null ? "" : cur === LIST_NOVEN ? "-none-" : "=" + cur;
+    if (cur != null) sel.dataset.txt = m.get(cur).t;
+    sel.classList.toggle("on", cur != null);
+  });
+  $("bListClear").hidden = !Object.keys(listFil).length;
+}
+const listFilText = () => Object.keys(listFil).map(f => LIST_FILTERS[f][0] + "：" + (document.querySelector(`#listFilters [data-f=${f}]`).dataset.txt || "")).join("・");
+$("listFilters").addEventListener("change", e => {
+  const f = e.target.dataset.f, v = e.target.value; if (!f) return;
+  if (v) listFil[f] = v === "-none-" ? LIST_NOVEN : v.slice(1); else delete listFil[f];
+  renderList();
+});
+$("bListClear").onclick = () => { listFil = {}; renderList(); };
 function sortListBy(key) {
   listSort = !listSort || listSort.key !== key ? { key, dir: 1 } : listSort.dir === 1 ? { key, dir: -1 } : null;
   try { localStorage.setItem("kotei_listSort", JSON.stringify(listSort)); } catch (e) { }
@@ -914,14 +945,16 @@ function sortListBy(key) {
 function renderList() {
   const { from, end } = range();
   const only = $("inListRange").checked, q = $("inListQ").value.trim();
-  const rows = [];
+  const pool = [];
   for (const s of shownSites()) for (const b of s.バー) {
     if (only && (b.終了 < from || b.開始 > end)) continue;
     const ln = s.段.find(l => l.id === b.段);
     const text = [nm(s), officialOf(s), ln && laneName(ln), b.作業, staffBase(b, ln).join(" "), (b.従業員 || []).join(" "), b.メモ].join(" ");
     if (q && !q.split(/\s+/).every(w => text.includes(w))) continue;
-    rows.push({ s, b, ln });
+    pool.push({ s, b, ln });
   }
+  listFilterUi(pool);
+  const rows = pool.filter(r => listFilOk(r));
   rows.sort((x, y) => x.b.開始.localeCompare(y.b.開始) || (x.s.並び ?? 0) - (y.s.並び ?? 0));
   if (listSort) {
     const get = LIST_COLS.find(c => c[0] === listSort.key)[2], v = new Map(rows.map(r => [r, get(r)]));
@@ -935,7 +968,7 @@ function renderList() {
       `<td><span class="chip" style="background:${laneCol(ln)}"></span>${esc(b.作業)}</td><td>${md(b.開始)}（${WD[dayDow(b.開始)]}）</td><td>${md(b.終了)}（${WD[dayDow(b.終了)]}）</td>` +
       `<td class="n">${dayDiff(b.開始, b.終了) + 1}</td><td>${esc(staffLabel(b, ln))}${(b.不在 || []).length ? `<small class="note" title="${esc(b.不在.map(absTxt).join("\n"))}">（来ない日あり）</small>` : ""}</td>${SHOW_EMP ? `<td>${esc((b.従業員 || []).join("・"))}</td>` : ""}<td class="n">${esc(headLabel(b, ln))}</td>` +
       `<td>${esc(b.メモ)}</td><td class="note">${esc(b.更新 ? b.更新.だれ : "")}</td></tr>`).join("") +
-    `</table><p class="note">${rows.length} 件（のべ ${tot} 日）</p>`;
+    `</table><p class="note">${rows.length} 件（のべ ${tot} 日）${rows.length < pool.length ? `　絞り込み中（全部で ${pool.length} 件）` : ""}</p>`;
 }
 
 /* ---------- 人の流れ ----------
@@ -2727,7 +2760,7 @@ function preparePrint() {
     S.print = P; renderList();
     const t = $("list").querySelector("table").cloneNode(true);
     t.style.zoom = Math.min(1.4, W / $("list").querySelector("table").scrollWidth);
-    out.innerHTML = `<div class="ptitle"><b>${tabName}</b>　${kd(P.from, true)} 〜 ${kd(P.end, P.end.slice(0, 4) !== P.from.slice(0, 4))}</div>`;
+    out.innerHTML = `<div class="ptitle"><b>${tabName}</b>${listFilText() ? `<span>${esc(listFilText())}</span>` : ""}　${kd(P.from, true)} 〜 ${kd(P.end, P.end.slice(0, 4) !== P.from.slice(0, 4))}</div>`;
     out.appendChild(t);
   } else {
     const chunks = dayChunks(P.from, P.end, P.nx || 1);
