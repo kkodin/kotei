@@ -1068,33 +1068,32 @@ function drawLaborDetail() {
     $("laborDetail").textContent = "工程表の表示期間内の日付を選んでください。";
     return;
   }
-  const count = $("dLabor").dataset.field === "社員" ? staffCount : workerCount;
   const entries = laborAt(k, k)[k] || [], bySite = new Map();
   for (const entry of entries) {
     if (!bySite.has(entry.s)) bySite.set(entry.s, []);
     bySite.get(entry.s).push(entry);
   }
-  let subtotal = 0;
+  let staffSubtotal = 0;
   const rows = sortSites([...bySite.keys()]).map(s => {
-    const n = count(bySite.get(s), k);
-    subtotal += n;
-    return n ? `<tr><th scope="row">${esc(nm(s))}</th><td>${esc(s.コード || "")}</td><td>${n}名</td></tr>` : "";
+    const siteEntries = bySite.get(s);
+    const workers = workerCount(siteEntries, k), staff = staffCount(siteEntries, k);
+    staffSubtotal += staff;
+    return workers || staff ? `<tr><th scope="row">${esc(nm(s))}</th><td>${esc(s.コード || "")}</td><td>${workers}名</td><td>${staff}名</td></tr>` : "";
   }).join("");
-  const total = count(entries, k), duplicate = subtotal - total;
+  const workersTotal = workerCount(entries, k), staffTotal = staffCount(entries, k);
+  const duplicate = staffSubtotal - staffTotal;
   $("laborDetail").innerHTML = `<table class="labor-detail">
-    <thead><tr><th scope="col">現場</th><th scope="col">工事コード</th><th scope="col">人数</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="3">この日の該当現場はありません。</td></tr>'}</tbody>
-    <tfoot>${duplicate ? `<tr><th scope="row" colspan="2">現場別の合計</th><td>${subtotal}名</td></tr>
-      <tr><th scope="row" colspan="2">同じ社員の現場間重複</th><td>−${duplicate}名</td></tr>` : ""}
-      <tr><th scope="row" colspan="2">全体の労務人数</th><td>${total}名</td></tr></tfoot>
+    <thead><tr><th scope="col">現場</th><th scope="col">工事コード</th><th scope="col">従業員</th><th scope="col">社員</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="4">この日の該当現場はありません。</td></tr>'}</tbody>
+    <tfoot>${duplicate ? `<tr><th scope="row" colspan="2">現場別の合計</th><td>${workersTotal}名</td><td>${staffSubtotal}名</td></tr>
+      <tr><th scope="row" colspan="2">同じ社員の現場間重複</th><td></td><td>−${duplicate}名</td></tr>` : ""}
+      <tr><th scope="row" colspan="2">全体の労務人数</th><td>${workersTotal}名</td><td>${staffTotal}名</td></tr></tfoot>
   </table>`;
 }
-function openLaborDetail(field, k) {
+function openLaborDetail(k) {
   const dialog = $("dLabor");
   if (!dialog) return;
   const { from, end } = range(), today = todayKey(), date = $("laborDate");
-  dialog.dataset.field = field;
-  $("dLaborTitle").textContent = `労務人数（${field}）の現場別内訳`;
   date.min = from; date.max = end;
   date.value = k || (from <= today && today <= end ? today : from);
   drawLaborDetail();
@@ -1623,7 +1622,7 @@ $("wrap").addEventListener("scroll", hideCtx);
 $("wrap").addEventListener("click", e => {
   if (e.target.closest(".lhandle")) return;
   const labor = e.target.closest(".lfoot [data-labor]");
-  if (labor) { openLaborDetail(labor.dataset.labor, e.target.dataset.laborDate); return; }
+  if (labor) { openLaborDetail(e.target.dataset.laborDate); return; }
   const fb = e.target.closest("[data-fold]");
   if (fb) { setFold(shownSites().map(s => s.id), fb.dataset.fold === "all"); return; }
   const hd = e.target.closest(".hd[data-day]");

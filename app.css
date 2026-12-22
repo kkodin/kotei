@@ -608,8 +608,7 @@ nav.appjump a:hover { background: #e8eef5; }
 .labor-detail { width: 100%; margin-top: 12px; border-collapse: collapse; text-align: left; }
 .labor-detail :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .labor-detail tbody th { font-weight: normal; overflow-wrap: anywhere; }
-.labor-detail tr > :last-child { text-align: right; white-space: nowrap; }
-.labor-detail tbody td[colspan] { text-align: left; white-space: normal; }
+.labor-detail tr > :nth-last-child(-n+2):not([colspan]) { text-align: right; white-space: nowrap; }
 .labor-detail thead, .labor-detail tfoot { background: #eef3f8; }
 .labor-detail tfoot tr:last-child { font-weight: bold; }
 @media print { .lfoot { display: none !important; } .pchart { min-height: 0 !important; } }
