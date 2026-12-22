@@ -1046,27 +1046,70 @@ function laborAt(from, end) {
   }
   return at;
 }
+const workerCount = (entries, k) => entries.reduce((sum, { b, ln }) => sum + ownAt(b, k, ln), 0);
 function laborFoot(from, end, days) {
   const at = laborAt(from, end), cap = capOf(), capAll = cap.従業員 + cap.社員;
-  const emp = k => (at[k] || []).reduce((a, x) => a + ownAt(x.b, k, x.ln), 0), stf = k => staffCount(at[k] || [], k);
-  const row = (cls, label, f, max) => `<div class="hrow lf ${cls}"><div class="corner" title="全部の現場の合計（人の流れの最下行と同じ。隠している現場も数える）。この人数を超えた日は赤">${label}</div>` +
-    days.map(k => { const v = f(k); return `<div class="hd lfn ${dayClass(k)}${v > max ? " over" : ""}" title="${esc(hmd(k) + " " + label + " " + v + "名")}">${v || ""}</div>`; }).join("") + `</div>`;
-  return `<div class="lfoot">` + row("", `労務人数（従業員 ${cap.従業員}名）`, emp, cap.従業員) + row("", `労務人数（社員 ${cap.社員}名）`, stf, cap.社員) +
+  const emp = k => workerCount(at[k] || [], k), stf = k => staffCount(at[k] || [], k);
+  const row = (cls, label, count, max, field) => {
+    const heading = field ? `<button type="button" aria-haspopup="dialog">${label} ▸</button>` : label;
+    return `<div class="hrow lf ${cls}"${field ? ` data-labor="${field}"` : ""}><div class="corner" title="全部の現場の合計（隠している現場も含む）。人数枠を超えた日は赤">${heading}</div>` +
+      days.map(k => {
+        const v = count(k);
+        const tip = hmd(k) + " " + label + " " + v + "名" + (field ? "（押すとこの日の現場別内訳）" : "");
+        return `<div class="hd lfn ${dayClass(k)}${v > max ? " over" : ""}"${field ? ` data-labor-date="${k}"` : ""} title="${esc(tip)}">${v || ""}</div>`;
+      }).join("") + `</div>`;
+  };
+  return `<div class="lfoot">` + row("", `労務人数（従業員 ${cap.従業員}名）`, emp, cap.従業員, "従業員") + row("", `労務人数（社員 ${cap.社員}名）`, stf, cap.社員, "社員") +
     row("sum", `労務人数 合計（${capAll}名）`, k => emp(k) + stf(k), capAll) + `</div>`;
 }
+function drawLaborDetail() {
+  const date = $("laborDate"), k = date.value;
+  if (!k || !date.validity.valid) {
+    $("laborDetail").textContent = "工程表の表示期間内の日付を選んでください。";
+    return;
+  }
+  const count = $("dLabor").dataset.field === "社員" ? staffCount : workerCount;
+  const entries = laborAt(k, k)[k] || [], bySite = new Map();
+  for (const entry of entries) {
+    if (!bySite.has(entry.s)) bySite.set(entry.s, []);
+    bySite.get(entry.s).push(entry);
+  }
+  let subtotal = 0;
+  const rows = sortSites([...bySite.keys()]).map(s => {
+    const n = count(bySite.get(s), k);
+    subtotal += n;
+    return n ? `<tr><th scope="row">${esc(nm(s))}</th><td>${esc(s.コード || "")}</td><td>${n}名</td></tr>` : "";
+  }).join("");
+  const total = count(entries, k), duplicate = subtotal - total;
+  $("laborDetail").innerHTML = `<table class="labor-detail">
+    <thead><tr><th scope="col">現場</th><th scope="col">工事コード</th><th scope="col">人数</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="3">この日の該当現場はありません。</td></tr>'}</tbody>
+    <tfoot>${duplicate ? `<tr><th scope="row" colspan="2">現場別の合計</th><td>${subtotal}名</td></tr>
+      <tr><th scope="row" colspan="2">同じ社員の現場間重複</th><td>−${duplicate}名</td></tr>` : ""}
+      <tr><th scope="row" colspan="2">全体の労務人数</th><td>${total}名</td></tr></tfoot>
+  </table>`;
+}
+function openLaborDetail(field, k) {
+  const dialog = $("dLabor");
+  if (!dialog) return;
+  const { from, end } = range(), today = todayKey(), date = $("laborDate");
+  dialog.dataset.field = field;
+  $("dLaborTitle").textContent = `労務人数（${field}）の現場別内訳`;
+  date.min = from; date.max = end;
+  date.value = k || (from <= today && today <= end ? today : from);
+  drawLaborDetail();
+  $("laborDetailBody").scrollTop = 0;
+  openDlg(dialog);
+}
+$("laborDate")?.addEventListener("change", drawLaborDetail);
 function renderFlow() {
   const { from, end, days } = range();
   // 日ごとに、その日に作業する工程（バー）を集める（全部の現場）
-  const at = {};   // day -> [{s, b, ln}]
-  for (const s of sites()) for (const b of s.バー) {
-    if (b.終了 < from || b.開始 > end) continue;
-    const ln = s.段.find(l => l.id === b.段);
-    for (let k = b.開始 < from ? from : b.開始; k <= b.終了 && k <= end; k = dayAdd(k, 1)) if (barWorks(ln, b, k)) (at[k] = at[k] || []).push({ s, b, ln });
-  }
+  const at = laborAt(from, end);
   const working = new Set(Object.values(at).flat().map(x => x.s.id));
   const all = shownSites(), list = S.print || flowIdle ? all : all.filter(s => working.has(s.id));
   const cap = capOf();
-  const empAt = (k, f) => (at[k] || []).filter(f).reduce((a, x) => a + ownAt(x.b, k, x.ln), 0);
+  const empAt = (k, f) => workerCount((at[k] || []).filter(f), k);
   const stfAt = (k, f) => staffCount((at[k] || []).filter(f), k);   // 名前のある人（来ない日・代わりを入れて）＋工種の社員数
 
   const head = `<thead><tr><th class="nm corner" colspan="2" rowspan="2"><span>月日</span><span>工種</span></th>` +
@@ -1201,6 +1244,7 @@ function siteCands() {
 
 function render() {
   if (S.tab === "chart") renderChart(); else if (S.tab === "flow") renderFlow(); else if (S.tab === "sum") renderSum(); else renderList();
+  if ($("dLabor")?.open) drawLaborDetail();
   showOnly();
   // 候補（マスタ＋入力済み）
   $("staffList").innerHTML = namesFor("社員").map(n => `<option value="${esc(n)}">`).join("");
@@ -1578,6 +1622,8 @@ kpad.addEventListener("click", e => {
 $("wrap").addEventListener("scroll", hideCtx);
 $("wrap").addEventListener("click", e => {
   if (e.target.closest(".lhandle")) return;
+  const labor = e.target.closest(".lfoot [data-labor]");
+  if (labor) { openLaborDetail(labor.dataset.labor, e.target.dataset.laborDate); return; }
   const fb = e.target.closest("[data-fold]");
   if (fb) { setFold(shownSites().map(s => s.id), fb.dataset.fold === "all"); return; }
   const hd = e.target.closest(".hd[data-day]");
