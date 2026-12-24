@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>作業員名簿の入力</title>
+<!-- 業者に開いてもらう入力フォーム（2026-12-25）。サインイン無し。入力はこのブラウザの中だけに置き、どこへも送らない。
+     最後に「提出ファイル」を作り、業者が依頼のメールに返信して付ける → 名簿の画面の「提出を取り込む」で入れる。
+     リンクの # の後ろ（会社名・期限）はサーバーへ送られない。送り先（メール・アップロード先）はリンクに持たせない（にせのリンクで別の人へ送らせないため）。
+     この画面には会社や人の名前を書かない（公開の置き場に置くため）。 -->
+<style>
+:root { --fg:#1d2733; --mut:#5d6b7a; --line:#d6dde5; --bg:#f5f7fa; --pri:#1f3a5f; --ng:#b3261e; --ok:#2e6b4f; }
+* { box-sizing:border-box; }
+body { margin:0; font:16px/1.6 system-ui,"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif; color:var(--fg); background:var(--bg); }
+header { position:sticky; top:0; z-index:5; background:var(--pri); color:#fff; padding:8px 16px; display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; }
+header b { font-size:18px; } #saved { margin-left:auto; font-size:13px; opacity:.9; }
+main { max-width:1500px; margin:0 auto; padding:14px 16px 60px; }
+section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+h2 { margin:0 0 8px; font-size:17px; } p { margin:0 0 8px; } .mut { color:var(--mut); font-size:14px; }
+.co { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px 14px; }
+.co label { font-size:14px; color:var(--mut); display:grid; gap:2px; } .co .wide { grid-column:1/-1; }
+.req { color:var(--ng); }
+input { font:inherit; color:var(--fg); }
+.co input { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+input.ng { background:#fdeceb !important; box-shadow:inset 0 0 0 2px var(--ng); }
+button { font:inherit; border:1px solid var(--line); background:#fff; color:var(--fg); border-radius:6px; padding:6px 14px; cursor:pointer; }
+button.pri { background:var(--pri); color:#fff; border-color:var(--pri); font-weight:bold; padding:10px 22px; }
+.btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+.wrap { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
+table { border-collapse:collapse; width:100%; min-width:1330px; }
+th { background:#eef2f6; font-size:13px; text-align:left; padding:6px 8px; white-space:nowrap; border-bottom:1px solid var(--line); }
+th small { display:block; font-weight:normal; color:var(--mut); }
+td { padding:0; border-bottom:1px solid var(--line); border-right:1px solid var(--line); }
+td input { width:100%; min-width:100px; border:0; padding:9px 8px; background:transparent; font-size:15px; }
+td input:focus { outline:2px solid var(--ok); outline-offset:-2px; background:#fff; }
+td input::placeholder { color:#a9b3be; }
+.no { width:34px; text-align:center; font-size:12px; color:var(--mut); padding:0 4px; background:#eef2f6; border-bottom:1px solid var(--line); }
+td.btn { width:52px; text-align:center; } td.btn button { padding:2px 8px; font-size:13px; }
+table.ed td.tsel { background:#d6e6fb; } .tsel-multi table.ed td.tsel-a { outline:2px solid #1f6fd1; outline-offset:-2px; }
+.ctx { position:fixed; z-index:40; background:#fff; border:1px solid #bbb; box-shadow:2px 2px 8px rgba(0,0,0,.25); padding:3px 0; min-width:200px; font-size:14px; }
+.ctx div { display:flex; justify-content:space-between; padding:6px 14px; cursor:pointer; } .ctx div:hover { background:#e5f1e9; } .ctx kbd { color:#888; font:inherit; font-size:12px; } .ctx hr { border:0; border-top:1px solid #ddd; margin:3px 0; }
+#msg:not(:empty) { margin-top:10px; padding:10px 12px; border-radius:8px; border:1px solid var(--line); }
+#msg.bad { background:#fdeceb; border-color:#e6a39e; } #msg.good { background:#effaf2; border-color:#9ccfaa; }
+#msg ul { margin:4px 0; padding-left:22px; }
+#toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#1d2733; color:#fff; padding:8px 16px; border-radius:8px; max-width:calc(100vw - 32px); z-index:50; }
+[hidden] { display:none !important; }
+/* スマホ：1人を1枚にして縦に並べる（横に動かさなくてよい） */
+@media (max-width:760px) {
+  main { padding:10px 10px 50px; } section { padding:12px; }
+  .wrap { border:0; overflow:visible; } table { min-width:0; } table,tbody { display:block; } thead { display:none; }
+  tbody tr { display:block; border:1px solid var(--line); border-radius:8px; margin-bottom:12px; overflow:hidden; }
+  .no { display:block; width:auto; text-align:left; padding:4px 10px; font-size:14px; } .no::after { content:"人目"; }
+  td { display:grid; grid-template-columns:8.5em 1fr; align-items:center; border-right:0; } td::before { content:attr(data-l); font-size:13px; color:var(--mut); padding-left:10px; }
+  td input { font-size:16px; min-width:0; } td.btn { display:block; width:auto; padding:6px; text-align:right; } td.btn::before { content:none; }
+}
+</style>
+</head>
+<body>
+<header><b>作業員名簿の入力</b><span id="due"></span><span id="saved"></span></header>
+<main>
+  <section>
+    <p><b>1.</b> 会社の情報　→　<b>2.</b> 作業員の表　→　<b>3.</b> 提出ファイルを作り、依頼のメールに返信して付ける</p>
+    <p class="mut">入力した内容は、このブラウザの中だけに自動で残ります（途中で閉じても、同じ端末で開けば続きから）。この画面から自動で送られることはありません。</p>
+    <div class="btns"><button type="button" id="bOpen">前に作った提出ファイルを開く</button><button type="button" id="bClear">入力をぜんぶ消す</button><input type="file" id="file" accept=".txt,.json" hidden></div>
+  </section>
+  <section><h2>1. 会社の情報</h2><div class="co" id="co"></div></section>
+  <section><h2>2. 作業員</h2>
+    <p class="mut">Excel の表をそのまま貼り付けられます（セルを選んで Ctrl+V。列の順は下の表と同じ）。Tab で右、Enter で下へ移ります。日付は 1985/4/1・S60.4.1・19850401 のどれでも入ります。資格がいくつもあるときは「、」で区切ってください。</p>
+    <div class="wrap" id="wrap"><table class="ed"><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="btns"><button type="button" id="bRow">＋ 行を足す</button><span class="mut" id="cnt"></span></div>
+  </section>
+  <section><h2>3. 提出</h2>
+    <p>ボタンを押すと「提出ファイル」ができます。<b>依頼のメールに返信して、そのファイルを付けて送ってください。</b></p>
+    <p class="mut">生年月日などの個人情報が入ります。ご本人の了解を得た内容を入れ、送り先を確かめてください。</p>
+    <div class="btns"><button type="button" class="pri" id="bMake">提出ファイルを作る</button><button type="button" id="bShare" hidden>共有で送る（メールなど）</button></div>
+    <div id="msg" role="status"></div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+<script src="../tablesel.js?v=202612250248"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(t, ms) { const e = $("toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => e.hidden = true, ms || 3500); }
+// [項目, 見出し, 種類, 例, 必須]
+const CO = [["会社名", "会社名", "", "", 1], ["ふりがな", "会社名のふりがな", "kana"], ["代表者", "代表者の名前", "name"], ["郵便番号", "郵便番号", "zip", "例：123-4567"], ["住所", "住所", "wide"], ["電話番号", "電話番号", "tel"], ["FAX", "FAX番号", "tel"], ["メール", "メールアドレス", "email"], ["担当者", "この名簿の担当者", "name"], ["担当者電話", "担当者の電話番号", "tel"]];
+const WK = [["名前", "名前", "name", "山田　太郎"], ["ふりがな", "ふりがな", "kana", "やまだ　たろう"], ["職種", "職種", "", "土工"], ["生年月日", "生年月日", "date", "S60.4.1"], ["経験年数", "経験年数", "num", "10"], ["免許", "免許", ""], ["技能講習", "技能講習", ""], ["特別安全教育", "特別安全教育", ""], ["健康診断受診日", "健康診断の受診日", "date", "R8.4.1"]];
+const REQ = (() => { try { const b = atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")); const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); return { c: String(o.c || "").slice(0, 80), d: /^\d{4}-\d\d-\d\d$/.test(o.d) ? o.d : "", id: String(o.id || "").slice(0, 40) }; } catch (e) { return { c: "", d: "", id: "" }; } })();
+const KEY = "meibo_irai_" + (REQ.id || "x");
+const D = { 会社: { 会社名: REQ.c }, 人: [] };
+const han = s => String(s ?? "").normalize("NFKC").replace(/[‐‑–—―−ー]/g, "-");
+const spc = s => String(s ?? "").trim().replace(/[\s　]+/g, "　");
+/* 日付：西暦・和暦・8桁・Excel の日付。読めなければ null。戻りは YYYY-MM-DD */
+function toDate(v) {
+  const s = han(v).trim(); if (!s) return "";
+  const G = { M: 1867, T: 1911, S: 1925, H: 1988, R: 2018, 明治: 1867, 大正: 1911, 昭和: 1925, 平成: 1988, 令和: 2018 };
+  let y, m, d, x;
+  if (x = s.match(/^(明治|大正|昭和|平成|令和|[MTSHR])\s*(\d{1,2}|元)\s*[年.\/-]\s*(\d{1,2})\s*[月.\/-]\s*(\d{1,2})\s*日?$/i)) { y = G[x[1].toUpperCase()] + (x[2] === "元" ? 1 : +x[2]); m = +x[3]; d = +x[4]; }
+  else if (x = s.match(/^(\d{4})\s*[年.\/-]\s*(\d{1,2})\s*[月.\/-]\s*(\d{1,2})\s*日?$/) || s.match(/^(\d{4})(\d\d)(\d\d)$/)) { y = +x[1]; m = +x[2]; d = +x[3]; }
+  else return null;
+  const t = new Date(y, m - 1, d); if (y < 1900 || t > new Date() || t.getMonth() !== m - 1 || t.getDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+/* 欄の種類ごとに形をそろえる。[見せる値, だめな理由] */
+function tidy(kind, v) {
+  v = String(v ?? "").trim(); if (!v) return ["", ""];
+  if (kind === "date") { const d = toDate(v); return d ? [d.replace(/-/g, "/"), ""] : [v, "日付として読めません（今日より後の日付も入りません）"]; }
+  if (kind === "num") { const n = han(v).replace(/[,\s年]/g, ""); return n !== "" && !isNaN(n) && +n >= 0 && +n < 90 ? [String(+n), ""] : [v, "0〜89の数で入れてください"]; }
+  if (kind === "tel") return [han(v), ""];
+  if (kind === "zip") { const z = han(v).replace(/\D/g, ""); return z.length === 7 ? [z.slice(0, 3) + "-" + z.slice(3), ""] : [v, "郵便番号は7けたです"]; }
+  if (kind === "email") { const m = v.normalize("NFKC"); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m) ? [m, ""] : [v, "メールアドレスの形ではありません"]; }
+  if (kind === "kana") return [spc(v).normalize("NFKC").replace(/ /g, "　").replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)), ""];
+  if (kind === "name") return [spc(v), ""];
+  return [v, ""];
+}
+const im = k => ({ num: ' inputmode="decimal"', tel: ' inputmode="tel"', zip: ' inputmode="numeric"', email: ' inputmode="email" autocapitalize="off"' }[k] || "");
+/* 途中を残す（この端末の中だけ） */
+let sv;
+function keep() { clearTimeout(sv); sv = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(D)); const t = new Date(); $("saved").textContent = `途中を残しました ${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`; } catch (e) { $("saved").textContent = "この端末には途中を残せません。閉じる前に提出ファイルを作ってください"; } }, 300); count(); }
+const used = p => p && WK.some(c => String(p[c[0]] || "").trim());
+function count() { $("cnt").textContent = `${D.人.filter(used).length}人`; }
+function rowHtml(i) {
+  const p = D.人[i] || {};
+  return `<tr><th class="no" scope="row">${i + 1}</th>${WK.map(c => `<td data-l="${c[1]}"><input data-r="${i}" data-f="${c[0]}" value="${esc(p[c[0]])}" aria-label="${i + 1}人目の${c[1]}"${im(c[2])}${i === 0 && c[3] ? ` placeholder="${c[3]}"` : ""} autocomplete="off"></td>`).join("")}<td class="btn"><button type="button" data-del="${i}" tabindex="-1" aria-label="${i + 1}人目を消す">消す</button></td></tr>`;
+}
+const nRows = () => $("tb").rows.length;
+// 行は後ろに足すだけ（打っている欄を作り直さない）
+function addRows(n) { const s = nRows(); $("tb").insertAdjacentHTML("beforeend", Array.from({ length: n }, (_, k) => rowHtml(s + k)).join("")); }
+function draw() {
+  $("co").innerHTML = CO.map(c => `<label class="${c[2] === "wide" ? "wide" : ""}"><span>${c[1]}${c[4] ? ' <span class="req">必須</span>' : ""}</span><input data-co="${c[0]}" value="${esc(D.会社[c[0]])}"${im(c[2])}${c[3] ? ` placeholder="${c[3]}"` : ""} autocomplete="off"></label>`).join("");
+  $("tb").innerHTML = ""; addRows(Math.max(D.人.length + 1, matchMedia("(max-width:760px)").matches ? 2 : 10));
+  document.querySelectorAll("[data-co],[data-r]").forEach(e => check(e)); count();
+}
+const kindOf = e => (e.dataset.co ? CO : WK).find(c => c[0] === (e.dataset.co || e.dataset.f))[2];
+function check(e) { const [v, ng] = tidy(kindOf(e), e.value); e.classList.toggle("ng", !!ng); e.title = ng; if (e.value !== v) e.value = v; return ng; }
+const store = e => { if (e.dataset.co) D.会社[e.dataset.co] = e.value; else { const i = +e.dataset.r; while (D.人.length <= i) D.人.push({}); D.人[i][e.dataset.f] = e.value; } };
+document.addEventListener("input", e => { if (!e.target.matches("[data-co],[data-r]")) return; store(e.target); if (e.target.dataset.r && +e.target.dataset.r >= nRows() - 1 && e.target.value) addRows(1); keep(); });
+document.addEventListener("change", e => { if (!e.target.matches("[data-co],[data-r]")) return; check(e.target); store(e.target); keep(); });
+/* 名前・会社名を日本語入力で打つと、読みをふりがなに入れる（ふりがなを手で直したら、そこから先は触らない） */
+const YOMI = new WeakMap();
+const kanaOf = e => e.dataset.co === "会社名" ? document.querySelector('[data-co="ふりがな"]') : e.dataset.f === "名前" ? document.querySelector(`[data-r="${e.dataset.r}"][data-f="ふりがな"]`) : null;
+document.addEventListener("compositionstart", e => { const y = YOMI.get(e.target) || { all: "", put: "" }; y.now = ""; YOMI.set(e.target, y); });
+document.addEventListener("compositionupdate", e => { const y = YOMI.get(e.target); if (y && /^[ぁ-んー　 ]+$/.test(e.data || "")) y.now = e.data; });
+document.addEventListener("compositionend", e => {
+  const y = YOMI.get(e.target), k = e.target.matches && e.target.matches("[data-co],[data-r]") && kanaOf(e.target); if (!y || !k) return;
+  if (!e.data || k.value && k.value !== y.put) return;
+  if (!k.value) y.all = y.put = "";
+  // 姓のあとに空白を打っていれば、ふりがなにも空白
+  const gap = y.all && /[\s　]/.test(e.target.value.slice(0, -e.data.length).slice(-1)) ? "　" : "";
+  if (!y.now.trim()) return;
+  y.all = spc(y.all + gap + y.now); k.value = y.put = y.all; store(k); keep();
+});
+$("tb").onclick = e => {
+  const b = e.target.closest("[data-del]"); if (!b) return; const i = +b.dataset.del;
+  if (used(D.人[i]) && !confirm(`${i + 1}人目${D.人[i].名前 ? "（" + D.人[i].名前 + "）" : ""}を消しますか？`)) return;
+  D.人.splice(i, 1); draw(); keep();
+};
+$("bRow").onclick = () => { addRows(5); document.querySelector(`[data-r="${nRows() - 5}"][data-f="名前"]`).focus(); };
+$("bClear").onclick = () => { if (!confirm("この端末に残っている入力をぜんぶ消しますか？（元に戻せません）")) return; D.会社 = { 会社名: REQ.c }; D.人 = []; clearTimeout(sv); try { localStorage.removeItem(KEY); } catch (e) { } $("saved").textContent = ""; $("msg").textContent = ""; $("msg").className = ""; $("bShare").hidden = true; draw(); };
+$("bOpen").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text()); if (o.形式 !== "名簿提出" || !Array.isArray(o.人)) throw 0;
+    if (D.人.some(used) && !confirm("いまの入力を、このファイルの内容に置きかえますか？")) return;
+    D.会社 = Object.fromEntries(CO.map(c => [c[0], String((o.会社 || {})[c[0]] ?? "")])); D.人 = o.人.map(p => Object.fromEntries(WK.map(c => [c[0], String(p[c[0]] ?? "")]))); draw(); keep(); toast("ファイルの内容を入れました");
+  } catch (x) { toast("この画面で作った提出ファイルではないようです", 5000); }
+};
+let made = null;
+function make() {
+  const errs = [], m = $("msg"); made = null; $("bShare").hidden = true;
+  const bad = (el, t) => { if (el) el.classList.add("ng"); errs.push([el, t]); };
+  document.querySelectorAll("[data-co]").forEach(e => { const n = check(e); store(e); if (n) bad(e, `${e.dataset.co}：${n}`); });
+  if (!String(D.会社.会社名 || "").trim()) bad(document.querySelector('[data-co="会社名"]'), "会社名を入れてください");
+  const seen = new Set(), out = [];
+  D.人.forEach((p, i) => {
+    if (!used(p)) return; const at = f => document.querySelector(`[data-r="${i}"][data-f="${f}"]`), o = {};
+    for (const c of WK) { const [v, ng] = tidy(c[2], p[c[0]]); if (ng) bad(at(c[0]), `${i + 1}人目の${c[1]}：${ng}`); o[c[0]] = c[2] === "date" ? v.replace(/\//g, "-") : v; }
+    const k = o.名前.replace(/　/g, "");
+    if (!k) bad(at("名前"), `${i + 1}人目：名前を入れてください`);
+    else if (!o.名前.includes("　")) bad(at("名前"), `${i + 1}人目「${o.名前}」：姓と名の間に空白を入れてください`);
+    else if (seen.has(k)) bad(at("名前"), `${i + 1}人目「${o.名前}」：同じ名前がもうあります`);
+    seen.add(k); out.push(o);
+  });
+  if (!out.length) bad(document.querySelector('[data-r="0"][data-f="名前"]'), "作業員を1人以上入れてください");
+  if (errs.length) { m.className = "bad"; m.innerHTML = `<b>直すところが ${errs.length}か所あります（赤い欄）</b><ul>${errs.slice(0, 12).map(x => `<li>${esc(x[1])}</li>`).join("")}</ul>`; if (errs[0][0]) { errs[0][0].focus(); errs[0][0].scrollIntoView({ block: "center" }); } return; }
+  const t = new Date(), p2 = n => String(n).padStart(2, "0"), ymd = `${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}`;
+  const name = `名簿_${String(D.会社.会社名).replace(/[\\/:*?"<>|\s　]/g, "")}_${ymd}.txt`;
+  const co = Object.fromEntries(CO.map(c => [c[0], String(D.会社[c[0]] || "").trim()]));
+  made = new File([JSON.stringify({ 形式: "名簿提出", 版: 1, 依頼: REQ.id, 作成: `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}`, 会社: co, 人: out }, null, 1)], name, { type: "text/plain" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(made); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  const lack = WK.slice(1).map(c => [c[1], out.filter(o => !o[c[0]]).length]).filter(x => x[1]);
+  m.className = "good"; m.innerHTML = `<b>「${esc(name)}」を作りました（${out.length}人）。</b><br>ダウンロードのフォルダにあります。まだ送られていません。<b>依頼のメールに返信して、このファイルを付けて送ってください。</b>${lack.length ? `<br><span class="mut">空いている欄：${lack.map(x => `${x[0]} ${x[1]}人`).join("、")}。分かるものがあれば、入れてからもう一度作れます。</span>` : ""}`;
+  try { $("bShare").hidden = !(navigator.maxTouchPoints && navigator.canShare && navigator.canShare({ files: [made] })); } catch (e) { }
+}
+$("bMake").onclick = make;
+$("bShare").onclick = () => { if (made) navigator.share({ files: [made], title: "作業員名簿" }).catch(() => { }); };
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && o.会社 && Array.isArray(o.人)) { D.会社 = o.会社; D.人 = o.人.map(p => p || {}); $("saved").textContent = "前の続きから"; } } catch (e) { }
+if (REQ.d) $("due").textContent = `提出のお願い：${REQ.d.replace(/-/g, "/")} まで`;
+$("hd").innerHTML = `<th></th>${WK.map(c => `<th>${c[1]}${c[0] === "名前" ? "<small>姓と名の間に空白</small>" : c[2] === "num" ? "<small>年</small>" : ""}</th>`).join("")}<th></th>`;
+draw(); TableSel.attach($("wrap")); TableSel.onNeedRows = n => addRows(n + 1);
+</script>
+</body>
+</html>

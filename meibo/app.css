@@ -92,6 +92,10 @@ table.ed td.tsel input { background: transparent !important; }
 .vtog .cot { font-size: 13px; color: var(--mut); margin-right: 4px; }
 .vtog button { padding: 3px 12px; font-size: 13px; }
 .vtog button.on { background: var(--pri); color: #fff; border-color: var(--pri); }
+/* 辞めた・外した人を隠す（2026-12-25） */
+.vtog .hideout { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; padding: 3px 0; font-size: 13px; cursor: pointer; }
+.vtog .hideout input { width: 16px; height: 16px; margin: 0; }
+.vtog .hideout.off { opacity: .5; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; display: grid; gap: 3px; align-content: start; text-align: left; font: inherit; }
 .card:hover, .card:focus { border-color: var(--pri); box-shadow: 0 1px 6px rgba(31,58,95,.15); outline: none; }
@@ -118,3 +122,16 @@ dialog#dlg { position: fixed; max-height: calc(100vh - 32px); overflow: hidden; 
 #tbl.grid select:focus { outline: 2px solid #2e6b4f; outline-offset: -2px; background: #fff; }
 /* §3.5.1-4：窓を開いている間は背景を回さない */
 html:has(dialog[open]) { overflow: hidden; }
+
+/* 業者へ入力を依頼・提出を取り込む（2026-12-25） */
+.coinfo { font-size: 13px; margin: 0 0 8px; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.coinfo span { margin-right: 14px; }
+dialog#dlg.wide { width: min(960px, calc(100vw - 32px)); }
+#dlgBody .drop { border: 2px dashed var(--line); border-radius: 8px; padding: 18px; text-align: center; color: var(--mut); }
+#dlgBody .drop.on { border-color: var(--pri); background: #f0f5fb; }
+#dlgBody table.take { min-width: 0; font-size: 14px; }
+#dlgBody table.take td { white-space: normal; vertical-align: top; }
+#dlgBody table.take tbody tr { cursor: default; }
+#dlgBody table.take td:first-child { width: 36px; }
+#dlgBody table.take del { color: var(--mut); }
+#dlgBody table.take .warn { color: var(--warn); }

@@ -34,15 +34,30 @@ function seedDemo() {
 }
 
 /* ---------- 読む ---------- */
-async function load() {
-  const [b, f, r, g, k] = await Promise.all([mst.get("人.json"), mst.get("人_手直し.json"), root.get("退職者.json").catch(() => null), mst.get("外注_手直し.json").catch(() => null), root.get("マスタ.json").catch(() => null)]);
+async function load(keep) {
+  const [b, f, r, g, k, y] = await Promise.all([mst.get("人.json"), mst.get("人_手直し.json"), root.get("退職者.json").catch(() => null), mst.get("外注_手直し.json").catch(() => null), root.get("マスタ.json").catch(() => null), mst.get("業者情報.json").catch(() => null)]);
+  S.gyo = (y && y.data && y.data.会社) || {};   // 業者の住所・電話など（提出の取り込みで入る。irai.js）
   S.base = b ? b.data : null; S.fix = f ? f.data : { 形式: "人_手直し", 版: 1, 人: {} }; S.fixTag = f ? f.eTag : null;
   S.ret = r ? r.data : { 形式: "退職者", 版: 1, 人: [] }; S.retTag = r ? r.eTag : null;
-  S.list = HX.people(S.base, S.fix, S.ret);
+  relist();
   // 外注業者マスタ（配置表の外注業者＋作業員名簿の会社＋マスター画面で足した業者。外した業者は出さない）
   S.gai = HX.mergeRows ? HX.liveRows(HX.gaichu(k && k.data, S.base, g && g.data)).map(x => x.名前) : [];
-  render();
+  if (keep) reflow(); else render();
 }
+// 一覧を合わせ直す。まだ書き終わっていない直しは上に重ねる（読み直しで打った字が前に戻らないように）
+function relist() {
+  S.list = HX.people(S.base, S.fix, S.ret);
+  for (const ch of [PEND.fly, PEND.ch]) for (const [n, f] of Object.entries(ch)) { const p = S.list.find(x => HX.nameKey(x.名前) === HX.nameKey(n)); if (p) Object.assign(p, f); }
+}
+/* 書き終わったあとの描き直し（2026-12-25 ユーザー：1人入れて確定すると、次の人の欄が入力できる状態でなくなる）
+   表の欄を触っている間・マウスを押している間・窓を開いている間は描き直さず、離れてから描く。行の並びも変えない（render(true)） */
+const inGrid = () => { const a = document.activeElement; return !!a && $("tblwrap").contains(a) && a.matches("input, select, textarea"); };
+function reflow() {
+  clearTimeout(S.flowT);
+  S.wait = S.view === "grid" && (inGrid() || S.mouse || $("dlg").open);
+  if (!S.wait) render(true);
+}
+const later = () => { if (S.wait) { clearTimeout(S.flowT); S.flowT = setTimeout(reflow, 300); } };
 const SELFCO = "（自社：社員・従業員）";
 // その人の業者（外注は会社。会社が空の外注は「会社未定」）
 const coOf = p => p.区分 === "外注" ? (p.会社 || "（会社未定）") : SELFCO;
@@ -53,22 +68,29 @@ const br = s => esc(s || "").replace(/\n/g, "<br>");
 const GC = [["名前", "名前", "text"], ["ふりがな", "ふりがな", "text"], ["職種", "職種", "text"], ["会社ふりがな", "会社のふりがな", "text"], ["生年月日", "生年月日", "date"], ["経験年数", "経験年数（年）", "number"], ["免許", "免許", "text"], ["技能講習", "技能講習", "text"], ["特別安全教育", "特別安全教育", "text"], ["健康診断受診日", "健康診断の受診日", "date"], ["最後の月", "最後の月（辞めた）", "month"]];
 S.newRows = {}; S.blank = 10;
 try { S.view = localStorage.getItem("meibo_view") || "grid"; } catch (e) { S.view = "grid"; }   // 表／カード（この端末で覚える）
+try { S.hideOut = localStorage.getItem("meibo_hideout") === "1"; } catch (e) { S.hideOut = false; }   // 辞めた・外した人を隠す（2026-12-25 ユーザー。この端末で覚える）
 /* セルを直したのをまとめて書く（貼り付けで何十セル変わっても書くのは1回。書いている間に直した分は次の回） */
-const PEND = { ch: {}, t: null, busy: false };
+const PEND = { ch: {}, fly: {}, t: null, busy: false };   // ch＝これから書く分、fly＝書いている最中の分
 function queue(name, fields) { PEND.ch[name] = { ...(PEND.ch[name] || {}), ...fields }; clearTimeout(PEND.t); PEND.t = setTimeout(flush, 700); }
 async function flush() {
   if (PEND.busy) { PEND.t = setTimeout(flush, 500); return; }
-  const ch = PEND.ch; PEND.ch = {}; if (!Object.keys(ch).length) return;
-  PEND.busy = true;
-  try { const r = await HX.savePeople(mst, ch, S.me); toast(`${r.n}人分を共有の名簿に入れました（ほかの端末・アプリにも届きます）`, 3000); }
-  catch (e) { toast("保存できませんでした：" + e.message, 6000); }
+  const ch = PEND.ch; if (!Object.keys(ch).length) return;
+  PEND.ch = {}; PEND.fly = ch; PEND.busy = true;
+  try { const r = await HX.savePeople(mst, ch, S.me); S.fix = r.fix; PEND.fly = {}; relist(); toast(`${r.n}人分を共有の名簿に入れました（ほかの端末・アプリにも届きます）`, 3000); }
+  catch (e) {
+    // 書けなかった分は捨てずに戻し、少しあとでもう一度書く（あとから直した値を優先）
+    for (const [n, f] of Object.entries(PEND.fly)) PEND.ch[n] = { ...f, ...(PEND.ch[n] || {}) };
+    PEND.fly = {}; PEND.busy = false; clearTimeout(PEND.t); PEND.t = setTimeout(flush, 10000);
+    toast("まだ保存できていません（10秒後にもう一度書きます）：" + e.message, 8000); return;
+  }
   PEND.busy = false;
-  // 書き終わったら、足した空き行は空に戻す（足した人は上の行に出る）。足せなかった行は残す
-  if (!Object.keys(PEND.ch).length) { S.newRows = Object.fromEntries(Object.values(S.newRows).filter(r => !r._added).map((r, i) => [i, r])); await load(); }
+  reflow();
 }
 function gridChange(e) {
   const t = e.target; if (!t.dataset || !t.dataset.f) return;
   const f = t.dataset.f; let v = String(t.value || "").trim();
+  // 日付の年を打っている途中（0001年・0019年…）は書かない
+  if (t.type === "date" && v && v < "1900") return;
   if (f === "経験年数" && v) { v = v.normalize("NFKC").replace(/[,\s年]/g, ""); if (isNaN(Number(v)) || Number(v) < 0) { toast("経験年数は0以上の数で入れてください"); t.value = ""; return; } }
   if (t.dataset.k != null) {
     const p = S.list.find(x => HX.nameKey(x.名前) === t.dataset.k); if (!p) return;
@@ -77,15 +99,16 @@ function gridChange(e) {
   if (t.dataset.new != null) {
     // 空き行：名前が入ったら、この業者の人として足す（同じ行のほかの欄も一緒に）
     const i = +t.dataset.new, row = S.newRows[i] = { ...(S.newRows[i] || {}), [f]: v };
+    if (f === "名前" && row._added) { if (HX.nameKey(v) !== HX.nameKey(row._nm)) toast("もう足した人です。名前は、この行が上に移ってから「詳しく」で直してください", 5000); row.名前 = t.value = row._nm; return; }
     if (f === "名前") { row.名前 = v.replace(/[\s　]+/g, "　"); t.value = row.名前; }
     const nm = row.名前; if (!nm) return;
     if (!/^\S+　\S+$/.test(nm)) { toast(`「${nm}」：姓と名の間に空白を入れてください`, 4000); return; }
     const k = HX.nameKey(nm), dup = S.list.find(x => HX.nameKey(x.名前) === k);
-    if (dup && !row._added) { toast(`「${nm}」はもう名簿にいます（${dup.区分 === "外注" ? dup.会社 || "会社未定" : "自社"}）。足しません`, 5000); return; }
+    if (dup && !row._added) { toast(`「${nm}」はもう名簿にいます（${dup.区分 === "外注" ? dup.会社 || "会社未定" : "自社"}${HX.activeOn(dup, ym(new Date())) ? "" : "・辞めた・外した人"}）。足しません`, 5000); return; }
     // 業者を選んでいればその業者。選んでいなければ 区分・会社 の列（会社だけなら外注、どちらも無ければ外注・会社未定）
     const base = !S.co ? { 区分: row.区分 || (row.会社 ? "外注" : "外注"), 会社: "" } : S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co === "（会社未定）" ? "" : S.co };
     const fields = Object.fromEntries(Object.entries(row).filter(([c, x]) => x && !c.startsWith("_")));
-    row._added = true; queue(nm, { ...base, ...fields });
+    row._added = true; row._nm = nm; queue(nm, { ...base, ...fields });
     if (Object.keys(S.newRows).length >= S.blank - 1) S.blank += 10;   // 空き行が少なくなったら足す（次に描くとき）
   }
 }
@@ -93,7 +116,10 @@ function gridChange(e) {
 
 
 /* ---------- 見せる ---------- */
-function shown() {
+// すべての条件に合う人（隠す前）。「辞めた・外した」のタブでは隠さない
+const hiding = () => S.hideOut && S.f !== "out";
+function shown() { const now = ym(new Date()), all = matched(); return hiding() ? all.filter(p => HX.activeOn(p, now)) : all; }
+function matched() {
   const q = HX.nameKey(S.q).toLowerCase(), now = ym(new Date());
   return S.list.filter(p => {
     const out = !HX.activeOn(p, now);
@@ -105,7 +131,11 @@ function shown() {
     return true;
   });
 }
-function render() {
+function render(keep) {
+  S.wait = false;
+  // 足した空き行は空に戻す（足した人は上の行に出る）。足せなかった行は残す
+  const has = new Set(S.list.map(p => HX.nameKey(p.名前)));
+  S.newRows = Object.fromEntries(Object.values(S.newRows).filter(r => !(r._added && has.has(HX.nameKey(r._nm)))).map((r, i) => [i, r]));
   if (!S.base) { $("info").textContent = "人.json がまだありません（01_マスタ抽出\\人を作る.py で作って、工程データ\\マスタ に置く）。足した人だけ出します。"; }
   const diffs = (S.base && S.base.違い) || [];
   $("diffs").hidden = !diffs.length;
@@ -118,13 +148,21 @@ function render() {
   const cb = (v, t, n) => `<button type="button" class="${(S.co || "") === v ? "on" : ""}${n ? "" : " zero"}" data-co="${esc(v)}">${esc(t)}<span class="n">${n}</span></button>`;
   $("cobar").innerHTML = cb("", "すべて", live.length) + cb(SELFCO, "自社（社員・従業員）", cnt.get(HX.normName(SELFCO)) || 0) + cos.map(c => cb(c, c, cnt.get(HX.normName(c)) || 0)).join("") + (cnt.get(HX.normName("（会社未定）")) ? cb("（会社未定）", "会社未定", cnt.get(HX.normName("（会社未定）"))) : "");
   $("bAdd").textContent = S.co && S.co !== "（会社未定）" ? `＋ ${S.co === SELFCO ? "自社" : S.co} に作業員を足す` : "＋ 人を足す";
-  const rows = shown(), now = ym(new Date()), dk = new Set(diffs.map(d => HX.nameKey(d.名前)));
+  // 書いたあとの描き直しでは、いま出ている行をそのままの順に残す（ふりがなを入れると並びが変わる・最後の月で消える、を打っている最中に起こさない）。
+  // 並べ直すのは、タブ・業者・検索・見せ方を変えたときと開き直したとき
+  let rows = shown();
+  if (keep && S.keys) { const by = new Map(S.list.map(p => [HX.nameKey(p.名前), p])), old = new Set(S.keys); rows = [...S.keys.map(x => by.get(x)).filter(Boolean), ...rows.filter(p => !old.has(HX.nameKey(p.名前)))]; }
+  S.keys = rows.map(p => HX.nameKey(p.名前));
+  if (typeof coInfo === "function") coInfo();
+  const now = ym(new Date()), dk = new Set(diffs.map(d => HX.nameKey(d.名前)));
   if (S.base) $("info").textContent = `${rows.length}人を表示（全部で ${S.list.length}人）。名簿の元：${S.base.作成 || ""} に作ったもの。行を押すと直せます。`;
   else $("info").textContent = `${rows.length}人を表示。` + $("info").textContent;
   const tagsOf = p => (p.追加 ? `<span class="tag add">足した</span>` : "") + (p.直した.filter(c => c !== "外す" && c !== "最後の月").length ? `<span class="tag fix" title="${esc(p.直した.join("・"))}">直した</span>` : "") + (dk.has(HX.nameKey(p.名前)) ? `<span class="tag dif">違い</span>` : "") + (p.外す ? `<span class="tag">外した</span>` : "");
   // 見せ方（表／カード）はどのタブ・どの業者でも切り替えられる（2026-12-04 ユーザー：セルのように選べない・押すとカードが開く → 表はどこでもセル）
   $("vtog").hidden = false;
   $("vtog").querySelectorAll("[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
+  $("hideOut").checked = S.hideOut; $("hideOut").disabled = S.f === "out"; $("hideOut").parentElement.classList.toggle("off", S.f === "out");
+  const inRows = new Set(S.keys), nHid = matched().filter(p => !inRows.has(HX.nameKey(p.名前))).length, hidNote = nHid ? `（ほかに辞めた・外した ${nHid}人を隠しています）` : "";
   const card = S.view === "card", coLabel = S.co === SELFCO ? "自社" : S.co && S.co !== "（会社未定）" ? S.co : "";
   $("cards").hidden = !card; $("tblwrap").hidden = card;
   if (card) {
@@ -140,7 +178,7 @@ function render() {
         ${it("健康診断", p.健康診断受診日 ? esc(p.健康診断受診日) + `（${h}）` : "未入力", h === "1年以内" ? "" : "ng")}${it("最後の月", esc(p.最後の月 || ""))}
       </div>`;
     }).join("") + `<button type="button" class="card add" id="cardAdd">＋ ${coLabel ? esc(coLabel) + " に作業員を足す" : "人を足す"}（カードで）</button>`;
-    $("info").textContent = `${rows.length}人。カードを押すと直せます。キーボードでまとめて打つ・Excel から貼り付けるときは「表」に切り替えてください。`;
+    $("info").textContent = `${rows.length}人${hidNote}。カードを押すと直せます。キーボードでまとめて打つ・Excel から貼り付けるときは「表」に切り替えてください。`;
     return;
   }
   // 表（セル）：1行＝1人、列＝カードの項目。直すとその場で共有の名簿へ（まとめて1回で書く）。Excel の範囲を貼り付け・逆に Excel へも。
@@ -165,7 +203,7 @@ function render() {
     ? `<input type="text" data-new="${i}" data-f="名前" value="${esc((S.newRows[i] || {}).名前 || "")}" placeholder="ここに名前（貼り付けも）" autocomplete="off">`
     : ctl(c, (S.newRows[i] || {})[c[0]] || "", `data-new="${i}"`)}</td>`).join("")}<td class="btn"></td></tr>`).join("") +
     `<datalist id="coList">${(S.gai || []).map(c => `<option value="${esc(c)}">`).join("")}</datalist>`;
-  $("info").textContent = `${rows.length}人。セルを直すとその場で共有の名簿に入ります。Excel の範囲を貼り付けられます（Ctrl+V・右クリック）。下の空き行に名前を入れる・貼り付けると、${coLabel ? coLabel + " の作業員として" : "区分・会社の列のとおりに"}足します。`;
+  $("info").textContent = `${rows.length}人${hidNote}。セルを直すとその場で共有の名簿に入ります。Excel の範囲を貼り付けられます（Ctrl+V・右クリック）。下の空き行に名前を入れる・貼り付けると、${coLabel ? coLabel + " の作業員として" : "区分・会社の列のとおりに"}足します。`;
   if (window.TableSel) TableSel.refresh($("tblwrap"));
 }
 
@@ -202,7 +240,7 @@ function edit(k, preset) {
     ${isNew ? "" : `<label class="chk"><input type="checkbox" name="外す" ${p.外す ? "checked" : ""}> 名簿から外す（間違って入った人など。どの月にも出さない）</label>`}
     ${p && p.更新 ? `<div class="src">最後に直した：${esc(p.更新)}　${esc(p.更新者 || "")}</div>` : ""}
     </div>`;
-  const fm = $("dlgBody");
+  const fm = $("dlgBody"); $("dlg").classList.remove("wide");
   S.dirty = false; fm.oninput = () => { S.dirty = true; };
   fm.onclick = async e => {
     const a = e.target.closest("[data-act]"); if (!a) return;
@@ -266,7 +304,7 @@ async function saveOne(k, ent, mirror) {
   // 移る間だけ：最後の月を 退職者.json にも入れる（工事日報がまだそちらを読む）
   if (mirror) await mirrorRetire(mirror.name, mirror.last).catch(e => toast("退職者.json に入れられませんでした：" + e.message, 6000));
   toast(ent ? "直しました（ほかの端末・アプリにも届きます）" : "名簿のとおりに戻しました（最後の月は 退職者.json の値が残ります）", 5000);
-  await load();
+  await load(true);
 }
 async function mirrorRetire(name, last) {
   for (let i = 0; i < 3; i++) {
@@ -304,9 +342,15 @@ async function start() {
   $("tbl").tBodies[0].onclick = e => { const m = e.target.closest("[data-more]"); if (m) { edit(m.dataset.more); return; } if ($("tbl").classList.contains("grid")) return; const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };
   $("tbl").addEventListener("change", gridChange);
   $("vtog").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; S.view = b.dataset.v; try { localStorage.setItem("meibo_view", S.view); } catch (x) { } render(); };
+  $("hideOut").onchange = e => { S.hideOut = e.target.checked; try { localStorage.setItem("meibo_hideout", S.hideOut ? "1" : "0"); } catch (x) { } render(); };
   $("cards").onclick = e => { if (e.target.closest("#cardAdd")) { $("bAdd").click(); return; } const c = e.target.closest("[data-more]"); if (c) edit(c.dataset.more); };
   $("cards").onkeydown = e => { const c = e.target.closest("[data-more]"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); edit(c.dataset.more); } };
-  if (window.TableSel) { TableSel.attach($("tblwrap")); TableSel.onNeedRows = n => { S.blank += n + 5; render(); }; }
+  if (window.TableSel) { TableSel.attach($("tblwrap")); TableSel.onNeedRows = n => { S.blank += n + 5; render(true); }; }
+  $("tblwrap").addEventListener("focusout", later);
+  document.addEventListener("pointerdown", () => { S.mouse = true; }, true);
+  for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { S.mouse = false; later(); }, true);
+  $("dlg").addEventListener("close", later);
+  window.addEventListener("beforeunload", e => { if (PEND.busy || Object.keys(PEND.ch).length) { flush(); e.preventDefault(); } });
   $("diffs").onclick = e => { const a = e.target.closest("[data-n]"); if (!a) return; e.preventDefault(); edit(HX.nameKey(a.dataset.n)); };
   try { await load(); } catch (e) { toast("名簿を読めませんでした：" + e.message, 8000); }
 }
