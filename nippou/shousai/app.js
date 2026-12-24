@@ -978,7 +978,7 @@ function buildSheet() {
       <tr><td class="l">元請業者</td><td class="v" id="hGen"></td><td class="l">日　付</td><td class="v dpick" id="hDate" title="押すとカレンダーから日を選べます"></td><td class="v" id="hWd"></td>
           <td class="l">天気</td><td class="l">気温</td><td class="l" rowspan="2">記入者</td><td rowspan="2"><span class="combo"><input id="hTan" readonly autocomplete="off" title="社員・作業員マスターの一覧から記入者を選ぶ"><button type="button" class="cbtn" id="hTanBtn" tabindex="-1" title="一覧から選ぶ">▾</button></span></td></tr>
       <tr><td class="l">現場名</td><td class="v" id="hSite" colspan="4"></td>
-          <td><select id="hWx" title="天気（一覧は「現場・名簿」で直せる）"></select></td>
+          <td><button type="button" id="hWx" title="押すと天気を選ぶ窓が出ます（いくつでも・順番も変えられます）"></button></td>
           <td><span class="tmp"><input id="hTmp" type="text" inputmode="decimal" autocomplete="off" title="気温（数字だけ。マイナスと小数点も可）">℃</span></td></tr>
     </table>
     <div id="tanList" class="clist" hidden></div>
@@ -1101,7 +1101,7 @@ function buildSheet() {
     d.更新 = now(); if (!hasData(d)) dropDay(s, UI.day);
     save(); renderTabs(); detailRenderBrowse(); refreshSheet();
   });
-  hv("hWx", "天気"); hv("hTmp", "気温", v => { v = tmpOnly(v); return v === "-" || v === "." ? "" : normNum(v); }); hv("hTan", "担当者", v => masterName(v.trim()));
+  $("hWx").onclick = openWx; hv("hTmp", "気温", v => { v = tmpOnly(v); return v === "-" || v === "." ? "" : normNum(v); }); hv("hTan", "担当者", v => masterName(v.trim()));
 }
 // 候補の非表示はこのブラウザに保存し、過去の日報と共有マスターはそのまま使う。
 const hiddenGridCandidates = (() => {
@@ -1137,10 +1137,9 @@ function refreshSheet() {
   const w = wd(UI.day);
   $("hWd").textContent = WD[w]; $("hWd").className = "v" + (w === 0 ? " sun" : w === 6 ? " sat" : "");
   $("hDate").className = "v" + (w === 0 ? " sun" : w === 6 ? " sat" : "");
-  // 天気の一覧（いまの値が一覧に無いとき＝前に打ったもの・Excel から読んだものは、その値も出す）
-  const wx = d ? d.天気 : "", wxs = DB.天気.includes(wx) || !wx ? DB.天気 : [...DB.天気, wx];
-  $("hWx").innerHTML = `<option value="">　</option>` + wxs.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
-  $("hWx").value = wx;
+  // 天気：窓で選ぶ（openWx）。前に打ったもの・Excel から読んだものは、その字のまま出す
+  const wx = String((d && d.天気) || "");
+  $("hWx").innerHTML = `<span>${esc(wx)}</span><i>▾</i>`; $("hWx").classList.toggle("long", wx.length > 5);
   if (document.activeElement !== $("hTmp")) $("hTmp").value = d ? d.気温 : "";
   if (document.activeElement !== $("hTan")) $("hTan").value = d ? d.担当者 : (typeof entryWriterShown === "function" && entryWriterShown() !== null) ? entryWriterShown() : (ME && ME.名前) || "";   // 工事日報で押した行から開いたときは、その行の人（2026-11-21）   // 新規の日報（まだ書いていない日）の記入者＝編集している人。書き始めると日報に入る（writer.js の ensureDay）
   $("hTan").placeholder = s && s.担当者 ? "前回 " + s.担当者 : "";   // 記入者は日によって替わる（2026-10-31 ユーザー）。前回の人は薄い字で見せるだけ
@@ -1651,6 +1650,48 @@ function openDlg(d) {
   d.showModal(); document.body.classList.add("modal");
 }
 function closeDlg(d) { d.close(); }
+/* 天気（2026-12-25 ユーザー：晴・雨・曇り・雪・風から複数選べて、順番も自由に）。押した順に並び、つまんで動かすか ◀▶ で入れ替える。
+   日.天気 は前と同じ「晴/曇」の形（スマホ・Excel・印刷がそのまま読む。曇り は「曇」と書く） */
+const WX5 = [["晴", "晴"], ["雨", "雨"], ["曇", "曇り"], ["雪", "雪"], ["風", "風"]];
+let WXS = [];
+const wxSplit = v => [...new Set(String(v || "").split(/[\/／・、,\s]+/).filter(Boolean).map(x => x === "曇り" ? "曇" : x === "晴れ" ? "晴" : x))];
+function openWx() {
+  if (!site()) { toast("先に「現場名」を押して現場を選んでください", 4000); return; }
+  if (!canEdit()) { refreshSheet(); return; }
+  detailCommit(); WXS = wxSplit(day() && day().天気); drawWx(); openDlg($("dWx"));
+}
+function drawWx() {
+  $("wxPick").innerHTML = WX5.map(([v, t]) => { const i = WXS.indexOf(v); return `<button type="button" class="sub" data-wx="${v}" aria-pressed="${i >= 0}">${t}${i >= 0 ? `<small>${i + 1}</small>` : ""}</button>`; }).join("");
+  $("wxOrder").innerHTML = WXS.map((v, i) => `<span class="wxc" data-wxi="${i}"><button type="button" data-wxm="-1" title="前へ"${i ? "" : " disabled"}>◀</button><b title="つまんで動かす">${esc((WX5.find(x => x[0] === v) || [v, v])[1])}</b><button type="button" data-wxm="1" title="後ろへ"${i < WXS.length - 1 ? "" : " disabled"}>▶</button></span>`).join("") || `<span class="note">まだ選んでいません</span>`;
+  $("wxNow").textContent = WXS.join("/") || "（空）";
+}
+$("dWx").addEventListener("click", e => {
+  const p = e.target.closest("[data-wx]"), m = e.target.closest("[data-wxm]");
+  if (p) { const v = p.dataset.wx; WXS = WXS.includes(v) ? WXS.filter(x => x !== v) : [...WXS, v]; drawWx(); const b = $("wxPick").querySelector(`[data-wx="${v}"]`); if (b) b.focus(); }
+  else if (m) { const i = +m.closest("[data-wxi]").dataset.wxi, j = i + +m.dataset.wxm; if (j < 0 || j >= WXS.length) return; [WXS[i], WXS[j]] = [WXS[j], WXS[i]]; drawWx(); }
+  else if (e.target.closest("#wxClr")) { WXS = []; drawWx(); }
+  else if (e.target.closest("#wxOk")) {
+    closeDlg($("dWx"));
+    const s = site(), v = WXS.join("/"); if (!s || v === String((day() && day().天気) || "")) return;
+    if (!canEdit()) { refreshSheet(); return; }
+    pushUndo(); const d = ensureDay(); d.天気 = v; d.更新 = now(); if (!hasData(d)) dropDay(s, UI.day);
+    save(); renderTabs(); detailRenderBrowse(); refreshSheet();
+  }
+});
+{ // つまんで並べ替え（マウス・指）。隣の札の真ん中を越えたら入れ替える
+  let at = -1;
+  const box = $("wxOrder"), end = () => { at = -1; box.querySelectorAll(".drag").forEach(x => x.classList.remove("drag")); };
+  const mark = () => { const c = box.querySelector(`[data-wxi="${at}"]`); if (c) c.classList.add("drag"); };
+  box.addEventListener("pointerdown", e => { const c = e.target.closest("[data-wxi]"); if (!c || e.target.closest("button")) return; e.preventDefault(); at = +c.dataset.wxi; box.setPointerCapture(e.pointerId); mark(); });
+  box.addEventListener("pointermove", e => {
+    if (at < 0) return;
+    const cs = [...box.querySelectorAll("[data-wxi]")], mid = c => { const r = c.getBoundingClientRect(); return { x: (r.left + r.right) / 2, t: r.top, b: r.bottom }; };
+    let to = 0;
+    cs.forEach((c, i) => { if (i === at) return; const m = mid(c); if (e.clientY > m.b || (e.clientY >= m.t && e.clientX > m.x)) to++; });
+    if (to !== at) { const [v] = WXS.splice(at, 1); WXS.splice(to, 0, v); at = to; drawWx(); mark(); }
+  });
+  box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+}
 document.querySelectorAll("dialog").forEach(d => {
   d.addEventListener("close", () => { if (!document.querySelector("dialog[open]")) document.body.classList.remove("modal"); });
   d.addEventListener("click", e => { if (e.target.closest("[data-close]")) closeDlg(d); });
@@ -2776,7 +2817,7 @@ function renderMaster() {
   }
   if (s) h.push(`<h3 class="sh">揺らぎを見つけてそろえる（${esc(siteLabel(s))}）</h3><div class="mbox"><p class="note">作業員名・工種・使用機材・規格・材料名で、同じものらしいのに書き方がちがうもの（全角半角・空白・1字ちがい など）を探します。そろえる書き方を選ぶと、この現場の日報をまとめて直します。</p><button class="sub" id="mYure">揺らぎを探す</button><div id="yureList"></div></div>`);
   if (s) cut("yure", "揺らぎ", true);
-  h.push(`<h3 class="sh">工種（職種）・天気の一覧（全部の現場で共通）</h3><div class="mrow"><div class="mbox"><h4>工種（職種）と1日あたりの単価</h4>
+  h.push(`<h3 class="sh">工種（職種）の一覧（全部の現場で共通）</h3><div class="mrow"><div class="mbox"><h4>工種（職種）と1日あたりの単価</h4>
     <table class="ed shoku"><tr><th></th><th>工種（職種）</th><th>昼（円/日）</th><th>夜（円/日）</th><th>残業（円/時間）</th><th></th></tr>` +
     DB.職種.map((k, i) => { const p = DB.職種単価[k] || {}; return `<tr><td class="btn"><button class="sub small" data-kup="${i}" title="上へ"${i ? "" : " disabled"}>↑</button><button class="sub small" data-kdn="${i}" title="下へ"${i < DB.職種.length - 1 ? "" : " disabled"}>↓</button></td><td><input data-kn="${i}" value="${esc(k)}" autocomplete="off"></td>` +
       ["昼", "夜", "残業"].map(f => `<td><input class="r" data-kp="${i}" data-kf="${f}" value="${esc(p[f] ?? "")}" inputmode="decimal" autocomplete="off" placeholder="${f === "夜" && p.昼 ? esc(p.昼) : ""}"></td>`).join("") +
@@ -2785,10 +2826,9 @@ function renderMaster() {
     <p class="note">この順で集計に並びます。表の単価は いつもの単価、「期間ごと」で 何月何日〜何月何日の単価 を入れると、その期間はそちらを使います。単価は集計の金額に使います（現場の「単価マスタ」に同じ工種の行があれば、そちらが先）。<br>夜が空なら昼の単価。全部の PC・iPad で共通です（サインインしていると共有されます）。</p>
     <div class="btns"><button class="sub small" id="mKFromDays">日報に出てくる工種を足す</button></div></div></div>`);
   cut("kou", "工種と単価（共通）");
-  h.push(`<h3 class="sh">天気・会社の一覧（全部の現場で共通）</h3><div class="mrow">
-    <div class="mbox"><h4>天気</h4><textarea id="mWx" rows="6" cols="16">${esc(DB.天気.join("\n"))}</textarea></div>
+  h.push(`<h3 class="sh">会社の一覧（全部の現場で共通）</h3><div class="mrow">
     <div class="mbox"><h4>会社・所有者の一覧</h4><textarea id="mCo" rows="6" cols="22">${esc((DB.会社一覧 || []).join("\n"))}</textarea><p class="note">1行に1つ。日報の会社・所有者の選択肢に出ます<br>（自社・配置表の外注業者・リース会社はいつも出ます）。</p></div></div>`);
-  cut("wx", "天気・会社");
+  cut("wx", "会社");
   // 並び：この現場のもの → 共通のもの
   const order = ["rule", "kizai", "skou", "price_労務", "price_機械", "price_材料", "price_通勤費", "yure", "roster", "sites", "gen", "kou", "wx", "master"];
   SEC.sort((p, q) => order.indexOf(p.k) - order.indexOf(q.k));
@@ -2880,7 +2920,6 @@ $("masterBody").addEventListener("change", e => {
     if (v !== "" && isNaN(Number(v))) { toast("単価は数字で入れてください"); renderMaster(); return; }
     (DB.職種単価[k] ||= {})[dsx.kf] = v; DB.共通更新 = now(); save(); renderMaster(); return;
   }
-  else if (t.id === "mWx") { DB.天気 = t.value.split(/\n/).map(x => x.trim()).filter(Boolean); DB.共通更新 = now(); }
   else if (t.id === "mCo") { DB.会社一覧 = [...new Set(t.value.split(/\n/).map(x => x.trim()).filter(Boolean))]; DB.共通更新 = now(); }
   else return;
   if (s && (dsx.sf || dsx.wn || dsx.wk || dsx.mn || dsx.mk)) s.設定更新 = now();

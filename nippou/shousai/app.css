@@ -579,3 +579,22 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 .skcl label { cursor: pointer; }
 /* 時刻の窓の題が白くて読めなかった（この画面の header の色を受けていた。2026-12-25） */
 .report-time .report-time-head { color: #1d2733; }
+/* 天気を選ぶ窓（2026-12-25） */
+#hWx { display: flex; align-items: center; width: 100%; height: 100%; min-height: 24px; padding: 0 3px; background: transparent; color: #111; border: none; font: inherit; font-size: 13px; cursor: pointer; }
+#hWx span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
+#hWx i { flex: none; font-style: normal; font-size: 10px; color: #555; }
+#hWx.long { font-size: 10px; }
+#hWx.long i { display: none; }
+#hWx:hover { background: #eef6f0; }
+#dWx { width: 440px; }
+.wxPick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.wxPick button { position: relative; min-height: 48px; font-size: 17px; padding: 0; }
+.wxPick button[aria-pressed="true"] { background: #1f5f99; color: #fff; border-color: #1f5f99; }
+.wxPick small { position: absolute; top: 2px; right: 5px; font-size: 11px; }
+.wxOrder { display: flex; flex-wrap: wrap; gap: 6px; min-height: 44px; align-items: center; }
+.wxc { display: inline-flex; align-items: center; border: 1px solid #9bb3cc; border-radius: 6px; background: #eef4fa; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wxc b { padding: 8px 4px; cursor: grab; }
+.wxc button { padding: 8px 7px; background: transparent; color: #1f5f99; border: none; font-size: 12px; }
+.wxc button:disabled { opacity: .25; }
+.wxc.drag { background: #ffe9b8; border-color: #d59a1c; }
+.wxNow { margin: 8px 0 0; }
