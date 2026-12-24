@@ -924,7 +924,7 @@ function colWords(key, c, row) {
     s.作業員.forEach(w => add(masterName(w.名前), 100));
     MS.社員.forEach(n => add(n, 60)); MS.従業員.forEach(n => add(n, 60)); /* 会社名は人の候補に入れない */
   }
-  if ((key === "dn" && c === 3) || (key === "up" && c === 0)) siteKou(s).forEach(k => add(k, 50));
+  if ((key === "dn" && c === 3) || (key === "up" && c === 0)) siteKou(s).forEach((k, i) => add(k, s.職種 && s.職種.length ? 1e9 - i * 1e6 : 50));   // この現場で決めた一覧は、決めた順に出す（2026-12-25）
   if (key === "dn" && c === 5) { s.機材.forEach(m => add(m.名前, 100)); MS.機械.forEach(m => add(m.名前, 50)); }
   if (key === "dn" && c === 12) {
     const used = new Map(), inc = (v, w = 1) => { if (v) used.set(v, (used.get(v) || 0) + w); };
@@ -2858,6 +2858,7 @@ $("masterBody").addEventListener("change", e => {
     if (v === "__new") { v = (prompt("新しい所有者（リース会社・外注業者など）の名前") || "").trim(); if (!v) { renderMaster(); return; } }
     s.機材[+dsx.mo].所有者 = v; s.設定更新 = now(); save(); renderMaster(); return;
   }
+  else if (dsx.skn != null) { renameSiteKou(s, siteKou(s)[+dsx.skn], t.value); return; }
   else if (dsx.kn != null) {
     const i = +dsx.kn, old = DB.職種[i], v = t.value.trim();
     if (!v || v === old) { if (!v) toast("工種の名前を入れてください"); renderMaster(); return; }
@@ -2885,6 +2886,7 @@ $("masterBody").addEventListener("change", e => {
   if (dsx.site) DB.現場.find(x => x.id === dsx.site).設定更新 = now();
   save(); renderPickers();
 });
+$("masterBody").addEventListener("change", e => { if (e.target.id === "mSkCp") { KCP = e.target.value; renderMaster(); } });
 let PCSV = null;   // 単価の CSV を読む表（労務・機械・材料・通勤費）
 $("masterBody").addEventListener("change", async e => {
   if (e.target.id === "mPrFile") {
@@ -2922,13 +2924,21 @@ $("masterBody").addEventListener("change", async e => {
 });
 $("masterBody").addEventListener("click", e => {
   const s0 = site(), t0 = e.target.closest("button");
+  // この現場の工種：並べ替え・ほかの現場から写す（2026-12-25 ユーザー）
+  if (s0 && t0 && t0.dataset.skmv != null) {
+    if (!canEdit()) return;
+    const i = +t0.dataset.skmv, j = i + (+t0.dataset.d), k = ownKou(s0); if (j < 0 || j >= k.length) return;
+    [k[i], k[j]] = [k[j], k[i]]; s0.設定更新 = now(); save(); renderMaster(); return;
+  }
+  if (s0 && t0 && (t0.id === "mSkCpAdd" || t0.id === "mSkCpSet")) { copyKou(s0, t0.id === "mSkCpSet"); return; }
+  if (s0 && t0 && t0.dataset.skall != null) { document.querySelectorAll("#masterBody [data-skc]").forEach(c => { c.checked = t0.dataset.skall === "1"; }); return; }
   if (s0 && t0 && (t0.id === "mSkAdd" || t0.id === "mSkInit" || t0.id === "mSkAll" || t0.dataset.skdel != null || t0.dataset.skadd != null)) {
     if (!canEdit()) return;
     const s = s0, used = [];
     Object.values(s.日).forEach(d => rowsOf(d).forEach(r => { if (r && r[0] && r[3] && !used.includes(r[3])) used.push(r[3]); }));
     if (t0.id === "mSkInit") { s.職種 = DB.職種.filter(k => used.includes(k)); used.forEach(k => { if (!s.職種.includes(k)) s.職種.push(k); }); if (!s.職種.length) s.職種 = [...DB.職種]; toast("日報で使っている工種で一覧を作りました。要らない工種は「外す」で外してください", 5000); }
     else if (t0.id === "mSkAll") { if (!confirm("この現場の工種の一覧をやめて、共通の一覧（全部の現場）を出しますか？")) return; s.職種 = []; }
-    else if (t0.dataset.skdel != null) { const k = t0.dataset.skdel; if (s.職種.length <= 1) { toast("工種が無くなります。決めるのをやめるときは下のボタンで"); return; } s.職種 = s.職種.filter(x => x !== k); }
+    else if (t0.dataset.skdel != null) { const k = t0.dataset.skdel; if (ownKou(s).length <= 1) { toast("工種が無くなります。決めるのをやめるときは下のボタンで"); return; } s.職種 = s.職種.filter(x => x !== k); }
     else {
       const v = (t0.dataset.skadd != null ? t0.dataset.skadd : $("mSkNew").value).trim(); if (!v) { toast("足す工種を入れてください"); return; }
       if (!s.職種 || !s.職種.length) s.職種 = [...DB.職種];
@@ -3276,6 +3286,62 @@ function addSiteKou(s, v, quiet) {
   if (!quiet) save();
   return true;
 }
+/* この現場の工種を直す（2026-12-25 ユーザー：現場の職種を編集できるように。ほかの現場の職種を再利用できるように）
+   一覧は 現場.職種。まだ決めていない現場は、直した時に共通の一覧の写しから始める（共通の一覧は変えない。新しい名前だけ共通にも足す） */
+const ownKou = s => { if (!s.職種 || !s.職種.length) s.職種 = [...DB.職種]; return s.職種; };
+function renameSiteKou(s, old, v) {
+  v = String(v || "").trim(); v = DB.職種別名[v] || v;
+  if (!v || v === old) { toast(v ? "同じ名前です" : "工種の名前を入れてください。無くすときは「外す」で"); renderMaster(); return; }
+  if (!canEdit()) { renderMaster(); return; }
+  const same = siteKou(s).find(k => k !== old && loose(k) === loose(v)); if (same) v = same;
+  let n = 0; Object.values(s.日).forEach(d => { rowsOf(d).forEach(r => { if (r && r[3] === old) n++; }); d.上.forEach(r => { if (r && r[0] === old) n++; }); });
+  if (!confirm(`この現場の工種「${old}」を「${v}」${same ? "にまとめます（「" + v + "」はもう一覧にあります）" : "に変えます"}。\n${n ? `この現場の日報の「${old}」${n} か所も「${v}」に置き換えます。\n` : ""}ほかの現場は変わりません。よいですか？`)) { renderMaster(); return; }
+  const list = ownKou(s);
+  s.職種 = same ? list.filter(k => k !== old) : list.map(k => k === old ? v : k);
+  Object.values(s.日).forEach(d => { let c = false; rowsOf(d).forEach(r => { if (r && r[3] === old) { r[3] = v; c = true; } }); d.上.forEach(r => { if (r && r[0] === old) { r[0] = v; c = true; } }); if (c) d.更新 = now(); });
+  s.作業員.forEach(w => { if (w.職種 === old) w.職種 = v; });
+  const isL = (p, k) => p.区分 === "労務" && nk(p.名前) === nk(k);
+  // 単価の行も名前を変える。まとめる先にもう単価があれば、そちらを使う
+  if ((s.単価 || []).some(p => isL(p, v))) s.単価 = s.単価.filter(p => !isL(p, old)); else (s.単価 || []).forEach(p => { if (isL(p, old)) p.名前 = v; });
+  // 共通の単価だけだった工種は、名前を変えても同じ単価のまま（この現場の行として写す）
+  const c = DB.職種単価[old]; if (c && !DB.職種単価[v] && !(s.単価 || []).some(p => isL(p, v)) && [c.昼, c.夜, c.残業].some(numOk)) (s.単価 ||= []).push({ 区分: "労務", 名前: v, 昼: c.昼 || "", 夜: c.夜 || "", 残業: c.残業 || "", 開始: "", 終了: "", メモ: "" });
+  if (!DB.職種.some(k => loose(k) === loose(v))) { DB.職種.push(v); DB.共通更新 = now(); }
+  s.設定更新 = now(); UNDO = []; REDO = []; save(); renderMaster(); refreshSheet(); toast(`この現場の「${old}」を「${v}」にしました${n ? `（日報 ${n} か所）` : ""}`);
+}
+// 写す元になる工種：その現場で決めた一覧。無ければ日報に出てくる工種
+let KCP = "";
+function kouSrc(x) {
+  if (x.職種 && x.職種.length) return x.職種;
+  const u = []; Object.values(x.日).forEach(d => rowsOf(d).forEach(r => { if (r && r[0] && r[3] && !u.includes(r[3])) u.push(r[3]); })); return u;
+}
+const laborRows = (x, k) => (x.単価 || []).filter(p => p.区分 === "労務" && nk(p.名前) === nk(k) && [p.昼, p.夜, p.残業].some(numOk));
+function kouCopyHTML(s) {
+  const src = DB.現場.filter(x => x !== s && kouSrc(x).length).sort((a, b) => siteLabel(a).localeCompare(siteLabel(b), "ja"));
+  const from = src.find(x => x.id === KCP), mine = siteKou(s), has = k => mine.some(m => loose(m) === loose(k));
+  return `<div class="skcp"><h4>ほかの現場の工種を使う</h4>` + (!src.length ? `<p class="note">工種のある現場がほかにまだありません。</p>` :
+    `<div class="btns"><select id="mSkCp"><option value="">写す元の現場を選ぶ</option>${src.map(x => `<option value="${esc(x.id)}"${x === from ? " selected" : ""}>${esc(siteLabel(x))}（${kouSrc(x).length}工種）</option>`).join("")}</select></div>` +
+    (!from ? "" : `<div class="skcl">${kouSrc(from).map(k => { const p = laborRows(from, k)[0]; return `<label><input type="checkbox" data-skc="${esc(k)}" checked> ${esc(k)}${has(k) ? '<span class="note">（もうある）</span>' : ""}${p ? `<span class="note">　昼 ${p.昼 ? yen(p.昼) : "―"}・夜 ${p.夜 ? yen(p.夜) : "―"}・残業 ${p.残業 ? yen(p.残業) : "―"}</span>` : ""}</label>`; }).join("")}</div>
+      <div class="btns"><button class="sub small" data-skall="1">全部選ぶ</button><button class="sub small" data-skall="0">全部はずす</button><label class="note"><input type="checkbox" id="mSkCpP"> 単価も写す（この現場に単価が無い工種だけ）</label></div>
+      <div class="btns"><button class="small" id="mSkCpAdd">選んだ工種を足す</button><button class="sub small" id="mSkCpSet" title="いまの一覧をやめて、選んだ工種だけにする">一覧を選んだ工種に入れ替える</button></div>
+      <p class="note">写したあとは別々です。ここで直しても、写した元の現場は変わりません。</p>`)) + `</div>`;
+}
+function copyKou(s, swap) {
+  const from = DB.現場.find(x => x.id === KCP), ks = [...document.querySelectorAll("#masterBody [data-skc]:checked")].map(c => c.dataset.skc);
+  if (!from) return; if (!ks.length) { toast("写す工種を選んでください"); return; }
+  if (!canEdit()) return;
+  const withP = $("mSkCpP").checked;
+  if (swap && !confirm(`この現場の工種の一覧を、${siteLabel(from)} から選んだ ${ks.length} 工種に入れ替えます。\n日報に入っている工種と、この現場の単価はそのまま残ります。よいですか？`)) return;
+  const before = [...siteKou(s)];
+  if (swap) s.職種 = [...ks]; else ownKou(s);
+  let np = 0;
+  for (const k of ks) {
+    addSiteKou(s, k, true);
+    if (withP && !laborRows(s, k).length) laborRows(from, k).forEach(p => { (s.単価 ||= []).push({ ...p, メモ: (p.メモ ? p.メモ + "・" : "") + siteLabel(from) + "から" }); np++; });
+  }
+  const n = s.職種.filter(k => !before.some(b => loose(b) === loose(k))).length;
+  s.設定更新 = now(); save(); renderMaster();
+  toast(`${swap ? `工種を ${s.職種.length} 個に入れ替えました` : n ? `工種を ${n} 個足しました` : "選んだ工種はもう一覧にあります"}${withP ? `・単価 ${np} 行を写しました` : ""}`, 5000);
+}
 // 工種を足したら、この現場の単価（昼・夜・残業）を聞く（2026-10-31 ユーザー：職種を足すときに単価も足すよう促す）
 function askKouPrice(s, ks, then) {
   ks = ks.filter(k => !(s.単価 || []).some(p => p.区分 === "労務" && nk(p.名前) === nk(k) && (numOk(p.昼) || numOk(p.夜))));
@@ -3323,12 +3389,12 @@ function siteKouHTML(s) {
   const pr = k => { const p = laborPrice(s, k, "昼", ymd(new Date()), "日"), o = laborPrice(s, k, "昼", ymd(new Date()), "残業"); return (p ? yen(p.単価) : '<span class="ng">単価なし</span>') + (o ? `<span class="note">　残業 ${yen(o.単価)}/時</span>` : ""); };
   const out = [...used.keys()].filter(k => !list.some(x => loose(x) === loose(k)));
   return `<h3 class="sh">この現場の工種（職種）（${esc(siteLabel(s))}）</h3><div class="mbox">
-    <p class="note">日報の工種の選択肢に出す工種です。${set ? "この現場で決めた一覧です。" : "<b>まだ決めていないので、共通の一覧（全部の現場）を出しています。</b>"}足すと、この現場の単価（昼・夜・残業）を聞きます。</p>
+    <p class="note">日報の工種の選択肢に出す工種です。${set ? "この現場で決めた一覧です。" : "<b>まだ決めていないので、共通の一覧（全部の現場）を出しています。直すと、この現場だけの一覧になります。</b>"}名前を直すと、この現場の日報の工種も直ります。足すと、この現場の単価（昼・夜・残業）を聞きます。</p>
     <table class="ed"><tr><th>工種</th><th>日報に出てくる数</th><th>単価（昼）</th><th></th></tr>` +
-    list.map(k => `<tr><td>${esc(k)}</td><td class="r">${used.get(k) || ""}</td><td>${pr(k)}</td><td class="btn">${set ? `<button class="sub small danger" data-skdel="${esc(k)}">外す</button>` : ""}</td></tr>`).join("") +
+    list.map((k, i) => `<tr><td><input data-skn="${i}" value="${esc(k)}" aria-label="工種の名前" autocomplete="off"></td><td class="r">${used.get(k) || ""}</td><td>${pr(k)}</td><td class="btn"><button class="sub small" data-skmv="${i}" data-d="-1" title="上へ"${i ? "" : " disabled"}>↑</button><button class="sub small" data-skmv="${i}" data-d="1" title="下へ"${i < list.length - 1 ? "" : " disabled"}>↓</button><button class="sub small danger" data-skdel="${esc(k)}">外す</button></td></tr>`).join("") +
     `<tr><td><input id="mSkNew" list="mSkList" placeholder="工種を足す" autocomplete="off"><datalist id="mSkList">${DB.職種.filter(k => !list.includes(k)).map(k => `<option value="${esc(k)}">`).join("")}</datalist></td><td></td><td></td><td class="btn"><button class="small" id="mSkAdd">追加</button></td></tr></table>` +
     (out.length ? `<p class="note ng">一覧に無い工種が日報にあります：${out.map(k => `<button class="sub small" data-skadd="${esc(k)}" title="この現場の一覧に足す">${esc(k)}（${used.get(k)}）を足す</button>`).join(" ")}</p>` : "") +
-    `<div class="btns">${set ? `<button class="sub small" id="mSkAll">決めるのをやめる（共通の一覧に戻す）</button>` : `<button class="sub small" id="mSkInit">この現場の工種を決める（日報で使っている工種から）</button>`}</div></div>`;
+    `<div class="btns">${set ? `<button class="sub small" id="mSkAll">決めるのをやめる（共通の一覧に戻す）</button>` : `<button class="sub small" id="mSkInit">この現場の工種を決める（日報で使っている工種から）</button>`}</div>${kouCopyHTML(s)}</div>`;
 }
 function priceHTML(s, only) {
   const P = s.単価 || [];

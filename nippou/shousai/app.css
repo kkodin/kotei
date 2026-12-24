@@ -572,3 +572,8 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 .mgo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; padding: 6px 10px; background: #fff8e6; border: 1px solid #ecd39a; border-radius: 6px; }
 .mgo .note { margin: 0; }
 .mgo + .mtabs { margin-top: 0; }
+/* ほかの現場の工種を使う（2026-12-25） */
+.skcp { margin-top: 14px; padding-top: 10px; border-top: 1px solid #ccd; }
+.skcp select { max-width: 100%; }
+.skcl { display: grid; gap: 4px; margin: 8px 0; }
+.skcl label { cursor: pointer; }

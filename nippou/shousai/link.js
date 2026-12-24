@@ -113,7 +113,7 @@ function kikaiWorks(y, k) {
   if ((y.未使用 || []).includes(k) || (y.休み || []).includes(k)) return (y.出勤 || []).includes(k);
   if ((y.出勤 || []).includes(k)) return true;
   const w = wd(k);
-  if (jpHolidays(+k.slice(0, 4))[k]) return !!(y.祝 ?? y.日祝);   /* 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に） */
+  if (jpHolidays(+k.slice(0, 4))[k]) return !!(y.祝 ?? y.日祝);   // 2026-12-08 日と祝を分けた（祝日は曜日によらず 祝。前の予約は 日祝 を両方に）
   if (w === 0) return !!(y.日 ?? y.日祝);
   return w === 6 ? !!y.土 : true;
 }
