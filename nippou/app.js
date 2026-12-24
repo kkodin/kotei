@@ -534,7 +534,7 @@ function cardHTML(r, i, draft) {
     <div class="row2">
       <div class="f"><label>現場名（行先）</label><div class="pick"><input data-f="place" value="${esc(r.行先 || "")}" placeholder="現場名・本社（打つと候補。自由に書いてもよい）" autocomplete="off"></div>${info}${honshaBox(r)}</div>
       <div class="f"><label>時間</label><div class="time"><input class="tm" data-f="t0" value="${esc(r.始め || "")}" inputmode="decimal" placeholder="始め"${tip}><span>〜</span><input class="tm" data-f="t1" value="${esc(r.終わり || "")}" inputmode="decimal" placeholder="終わり"${tip}></div>
-        ${kubunBox(r)}${r.始め || r.終わり ? "" : `<div class="time quick" style="margin-top:6px"><button type="button" data-tq="8:00|17:00">8:00〜17:00</button><button type="button" data-tq="21:00|6:00">21:00〜6:00</button></div>`}</div>
+        ${kubunBox(r)}${r.始め || r.終わり ? "" : `<div class="time quick" style="margin-top:6px"><button type="button" data-tq="8:00|17:00">8:00〜17:00</button><button type="button" data-tq="21:00|5:00">21:00〜5:00</button></div>`}</div>
     </div>
     <div class="f"><label>作業内容</label><div class="wl"><div class="wh"><span>予定</span><span>報告（したこと）</span><span></span></div>${work}</div>
       <button type="button" class="addline" data-act="addw">＋ 作業内容を追加</button></div>
@@ -611,9 +611,9 @@ async function okClash(k, r, what) {
 // 参加者・機械の絞り込み、外注の作業員名と役、本社＋現場名、昼勤・夜勤。apply(fn, rerender) で行を直す（カードと編集の窓で同じ）
 function bindExtras(root, get, apply, refocus) {
   root.querySelectorAll("[data-kb]").forEach(el => el.onchange = () => { const v = el.dataset.kb; apply(y => {
-    // 時間が空か、もう一方のいつもの時間（8:00〜17:00／21:00〜6:00）のままなら、いつもの時間に入れ替える
+    // 時間が空か、もう一方のいつもの時間（8:00〜17:00／21:00〜5:00。前の決まりの 21:00〜6:00 も）のままなら、いつもの時間に入れ替える（2026-12-25 ユーザー：夜の終わりは 5:00）
     const t = [y.始め || "", y.終わり || ""].join("|"); y.区分 = v;
-    if (!y.終日 && ["|", "8:00|17:00", "21:00|6:00"].includes(t)) { y.始め = v === "夜" ? "21:00" : "8:00"; y.終わり = v === "夜" ? "6:00" : "17:00"; }
+    if (!y.終日 && ["|", "8:00|17:00", "21:00|5:00", "21:00|6:00"].includes(t)) { y.始め = v === "夜" ? "21:00" : "8:00"; y.終わり = v === "夜" ? "5:00" : "17:00"; }
   }, true); });
   root.querySelectorAll("[data-pf]").forEach(el => el.onchange = () => { PICK[el.dataset.pf] = el.value; const i = el.parentElement.querySelector("[data-ci]"); if (i) { i.focus(); i.dispatchEvent(new Event("input")); } });
   const gOf = (y, s, j) => listOf(y, s, "外注")[+j];
@@ -650,8 +650,8 @@ function bindCard(id) {
   bindPick(place, placeItems, x => { place.value = x.v; setPlace(id, x.v, x.コード); });
   place.addEventListener("change", () => { const v = place.value.trim(); if (v !== r().行先) { const s = siteOf(v), k = koteiSite(v); setPlace(id, v, s ? s.コード : k ? k.コード : ""); } });
   ["t0", "t1"].forEach((f, j) => { const el = q(`[data-f="${f}"]`);
-    // ホイール・回す窓で何も入っていないとき：始めは 8:00、終わりは始めの9時間あと（8:00→17:00、21:00→6:00）
-    bindTime(el, () => j ? (stepTime(r().始め, "h", 9) || "17:00") : "8:00", (v, re) => setRow(id, y => { y[j ? "終わり" : "始め"] = v; }, re));
+    // ホイール・回す窓で何も入っていないとき：始めは 8:00、終わりは始めの9時間あと（8:00→17:00）、夜は8時間あと（21:00→5:00）
+    bindTime(el, () => j ? (stepTime(r().始め, "h", r().区分 === "夜" ? 8 : 9) || "17:00") : "8:00", (v, re) => setRow(id, y => { y[j ? "終わり" : "始め"] = v; }, re));
     el.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); (j ? q('[data-wk="報告"]') : q('[data-f="t1"]')).focus(); } }); });
   c.querySelectorAll("[data-wj]").forEach(el => el.addEventListener("input", () => {
     grow(el); const j = +el.dataset.wj, f = el.dataset.wk, v = el.value;

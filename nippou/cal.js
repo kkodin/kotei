@@ -279,7 +279,7 @@ const nightPlan = (place, code, k) => planLines(place, code, k).some(t => t.incl
 async function dropOn(D, k, n, copy) {
   if (D.t === "pv") {   // 全体工程の予定 → その人・その日の予定
     const st = siteOf(D.place, D.code), y = { id: uid(), 行先: st ? siteName(st) : D.place, コード: D.code || (st && st.コード) || "", 作業: "", 作業行: [{ 予定: "", 報告: "" }], 予定: { 人: [], 外注: [], 機械: [] }, 人: [], 外注: [], 機械: [] };
-    const night = nightPlan(y.行先, y.コード, k); y.区分 = night ? "夜" : "昼"; y.始め = night ? "21:00" : "8:00"; y.終わり = night ? "6:00" : "17:00";
+    const night = nightPlan(y.行先, y.コード, k); y.区分 = night ? "夜" : "昼"; y.始め = night ? "21:00" : "8:00"; y.終わり = night ? "5:00" : "17:00";
     fillPlan(y, k); swapMember(y, "", n || S.me.name); y.記入者 = S.me.name;
     if (!await okClash(k, y, whatOf(y))) return;
     await putRow(k, y); render(); toast(`${n || S.me.name} の ${+k.slice(5, 7)}/${+k.slice(8)} に「${y.行先}」の予定を入れました`); return;
@@ -462,7 +462,7 @@ function editEv(k, r0, o = {}) {
     $("eDay").onchange = () => { if ($("eDay").value) { day = $("eDay").value; redraw(); } };
     $("eAll").onchange = () => { E.終日 = $("eAll").checked; redraw(); };
     bindTime($("eT0"), () => "8:00", v => { E.始め = v; });
-    bindTime($("eT1"), () => stepTime(E.始め, "h", 9) || "17:00", v => { E.終わり = v; });
+    bindTime($("eT1"), () => stepTime(E.始め, "h", E.区分 === "夜" ? 8 : 9) || "17:00", v => { E.終わり = v; });
     bindExtras(B, () => E, (fn, re) => { fn(E); if (re) redraw(); }, sel => setTimeout(() => { const p = $("dlgBody").querySelector(sel); if (p) p.focus(); }, 0));
     const pl = $("ePlace");
     bindPick(pl, items, x => { pl.value = x.v; setPlaceE(x.v, x.コード); });

@@ -40,7 +40,7 @@ function createGrid(opt) {
   dd.addEventListener("mousedown", e => {
     e.preventDefault();
     e.stopPropagation();
-    if (cols[st.c].k === "time") { startEdit("edit"); return; }
+    if (cols[st.c].k === "time") { startEdit("edit", undefined, true); return; }
     if (st.list) hideList();
     else showList();
     ed.focus({ preventScroll: true });
@@ -192,11 +192,14 @@ function createGrid(opt) {
   }
 
   /* ---------- 直す ---------- */
-  function startEdit(mode, initial) {
+  // byBtn：▾（Alt+↓）から。時刻の窓はこのときだけ開く。打ち始め・F2・ダブルクリックは字のまま打つ（2026-12-25 ユーザー：2100 と打てるように）。
+  // 指で触ったとき（iPad・スマホ）は、今までどおり窓で選ぶ
+  function startEdit(mode, initial, byBtn) {
     if (!editable(st.c)) { opt.toast && opt.toast("このセルは直せません"); return false; }
     if (opt.pick) {
-      const { r, c } = st;
-      if (opt.pick(c, opt.get(r, c), v => opt.apply([{ r, c, v }]))) return false;
+      const { r, c } = st, r0 = top(), r1 = bot(), byHand = initial === undefined && mode === "edit" && lastPtr !== "mouse";
+      // 何行も選んで窓で決めたら、選んだ行のこの列ぜんぶに入れる
+      if (opt.pick(c, opt.get(r, c), v => { const ch = []; for (let i = r0; i <= r1; i++) ch.push({ r: i, c, v }); opt.apply(ch); }, byBtn || byHand)) return false;
     }
     if (cols[st.c].k === "shift") { showList(); return false; }
     st.edit = { mode, r: st.r, c: st.c, orig: opt.get(st.r, st.c) };
@@ -210,10 +213,13 @@ function createGrid(opt) {
     if (opt.onMode) opt.onMode(mode);
     return true;
   }
-  function commit(all) {
+  // stay：形がちがうとき（時刻に 2570 など）、打ったまま残して直してもらう（戻り false）。ほかの所へ移るときは元の値に戻す
+  function commit(all, stay) {
     if (!st.edit) return;
     const v = opt.normalize ? opt.normalize(st.edit.c, ed.value) : ed.value;
     const e = st.edit;
+    const ng = opt.bad && opt.bad(e.c, ed.value, v);
+    if (ng) { opt.toast && opt.toast(ng); if (stay) { ed.select(); return false; } endEdit(); place(); return false; }
     endEdit();
     if (all && (top() !== bot() || lef() !== rig())) {
       const ch = [];
@@ -255,7 +261,7 @@ function createGrid(opt) {
   }
   function showList() {
     if (!opt.list || !editable(st.c)) return;
-    if (cols[st.c].k === "time") { startEdit("edit"); return; }
+    if (cols[st.c].k === "time") { startEdit("edit", undefined, true); return; }
     const items = opt.list(st.c);
     if (!items.length) { opt.toast && opt.toast("この列にはまだ候補がありません"); return; }
     const A = rectOf(st.r, st.c, st.r, st.c), wide = items.length >= 10;
@@ -531,8 +537,8 @@ function createGrid(opt) {
       if (listKey(e)) return;
     }
     if (st.edit) {
-      if (k === "Enter") { e.preventDefault(); if (e.altKey) return; commit(ctrl); if (!ctrl) moveIn(sh ? -1 : 1, 0); else place(); return; }
-      if (k === "Tab") { e.preventDefault(); commit(); tabMove(sh ? -1 : 1); return; }
+      if (k === "Enter") { e.preventDefault(); if (e.altKey) return; if (commit(ctrl, true) === false) return; if (!ctrl) moveIn(sh ? -1 : 1, 0); else place(); return; }
+      if (k === "Tab") { e.preventDefault(); if (commit(false, true) === false) return; tabMove(sh ? -1 : 1); return; }
       if (k === "Escape") { e.preventDefault(); cancel(); return; }
       if (k === "F2") { e.preventDefault(); st.edit.mode = st.edit.mode === "enter" ? "edit" : "enter"; if (opt.onMode) opt.onMode(st.edit.mode); return; }
       if (k === "ArrowDown" && e.altKey) { e.preventDefault(); showList(); return; }

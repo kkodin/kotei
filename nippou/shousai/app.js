@@ -1023,13 +1023,14 @@ function buildSheet() {
         return null;
       },
       normalize: (c, v) => normalize(cols[c].k, v),
+      bad: (c, raw, v) => cols[c].k === "time" && String(raw).trim() && !/^(1?\d|2[0-4]):[0-5]\d$/.test(v) ? `「${raw}」は時刻として読めません（例：2100 → 21:00）` : "",
       // 作業内容（上の欄）は自由記入だけ：選択肢・補い・▾ は出さない（2026-10-31 ユーザー）
-      complete: (c, v) => { if (key === "up") return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
+      complete: (c, v) => { if (key === "up" || cols[c].k === "time") return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
       list: c => key === "up" ? [] : colWords(key, di(key, c), curRow(key)).filter(v => !candidateHidden(key, di(key, c), v)),
       hideCandidate: (c, v) => hideGridCandidate(key, di(key, c), v),
-      pick: (c, value, done) => {
+      pick: (c, value, done, byBtn) => {
         if (!canEdit()) return true;
-        if (cols[c].k === "time") { openReportTime(value, done); return true; }
+        if (cols[c].k === "time" && byBtn) { openReportTime(value, done); return true; }
         return false;
       },
       hasList: c => key === "up" ? false : key === "car" ? [2, 5, 6, 7, 8, 10].includes(di(key, c)) : [0, 1, 2, 3, 5, 6, 9, 12, 13, 14].includes(di(key, c)),

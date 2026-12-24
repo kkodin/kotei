@@ -577,3 +577,5 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 .skcp select { max-width: 100%; }
 .skcl { display: grid; gap: 4px; margin: 8px 0; }
 .skcl label { cursor: pointer; }
+/* 時刻の窓の題が白くて読めなかった（この画面の header の色を受けていた。2026-12-25） */
+.report-time .report-time-head { color: #1d2733; }
