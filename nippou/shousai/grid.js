@@ -518,7 +518,18 @@ function createGrid(opt) {
     composing = true;
     if (!st.edit) { if (!startEdit("enter", "")) { ed.blur(); ed.focus(); } }
   });
-  ed.addEventListener("compositionend", () => { composing = false; setTimeout(autoComplete, 0); });
+  ed.addEventListener("compositionend", () => { composing = false; if (imeEnter) { setTimeout(imeDone, 0); return; } setTimeout(autoComplete, 0); });
+  // 数字の列（残・数量・時刻など）：日本語入力がオンのまま打つと数字も変換中になり、Enter が変換の確定だけに使われて下へ動かない。
+  // 数字は変換するものが無いので、1回の Enter（Ctrl+Enter）で確定と移動（範囲すべてに入れる）までする（2026-12-25 ユーザー）
+  const numCol = c => ["num", "hrs", "time", "nin"].includes(cols[c].k);
+  let imeEnter = null;
+  function enterKey(ctrl, sh) { if (commit(ctrl, true) === false) return; if (!ctrl) moveIn(sh ? -1 : 1, 0); else place(); }
+  function imeDone() {
+    const k = imeEnter; if (!k) return;
+    imeEnter = null; clearTimeout(k.t);
+    if (composing) { ed.blur(); composing = false; ed.focus({ preventScroll: true }); }   // Ctrl+Enter で変換が終わらない日本語入力のとき、ここで終わらせる
+    if (st.edit && st.edit.r === k.r && st.edit.c === k.c) enterKey(k.ctrl, k.sh);
+  }
   ed.addEventListener("input", e => {
     lastInputType = e.inputType || "";
     if (!st.edit) {
@@ -530,14 +541,18 @@ function createGrid(opt) {
     if (opt.onEditText) opt.onEditText(ed.value);
   });
   ed.addEventListener("keydown", e => {
-    if (composing || e.isComposing || e.keyCode === 229) return;
+    if (composing || e.isComposing || e.keyCode === 229) {
+      if (/^(Numpad)?Enter$/.test(e.code) && !e.altKey && !e.repeat && !imeEnter && st.edit && numCol(st.edit.c))
+        imeEnter = { ctrl: e.ctrlKey || e.metaKey, sh: e.shiftKey, r: st.edit.r, c: st.edit.c, t: setTimeout(imeDone, 80) };
+      return;
+    }
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey;
     // 一覧が開いているとき
     if (st.list) {
       if (listKey(e)) return;
     }
     if (st.edit) {
-      if (k === "Enter") { e.preventDefault(); if (e.altKey) return; if (commit(ctrl, true) === false) return; if (!ctrl) moveIn(sh ? -1 : 1, 0); else place(); return; }
+      if (k === "Enter") { e.preventDefault(); if (e.altKey) return; enterKey(ctrl, sh); return; }
       if (k === "Tab") { e.preventDefault(); if (commit(false, true) === false) return; tabMove(sh ? -1 : 1); return; }
       if (k === "Escape") { e.preventDefault(); cancel(); return; }
       if (k === "F2") { e.preventDefault(); st.edit.mode = st.edit.mode === "enter" ? "edit" : "enter"; if (opt.onMode) opt.onMode(st.edit.mode); return; }

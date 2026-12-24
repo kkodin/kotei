@@ -25,7 +25,7 @@ function detailMeta(s) {
 function detailSites() {
   const f = UI.siteFilters || {};
   if (f.gen) { const g = DB.元請.find(x => x.id === f.gen); if (g) f.gen = genName(g); }   // 前の版はボタンに元請の id を覚えていた → 見せる名前に
-  return DB.現場.filter(s => {
+  return realSites().filter(s => {
     const m = detailMeta(s);
     return (!f.query || [s.名前, s.略称, s.コード].some(v => nk(v).includes(nk(f.query)))) &&
       (!f.period || (m.period || "未設定") === f.period) &&
@@ -49,18 +49,18 @@ function detailRenderPickers() {
   detailFilterChoices("areaChoices", "area", chipList("地域", DB.現場.map(s => areaLabel(detailMeta(s).area || "未設定"))).map(x => ({ value: x, label: x })), f.area);
   detailFilterChoices("genChoices", "gen", chipList("元請", gs.map(g => genName(g))).map(x => ({ value: x, label: x })), f.gen);
   if (document.activeElement !== $("siteQuery")) $("siteQuery").value = f.query || "";
-  const ss = detailSites(), outside = chosen && !ss.some(s => s.id === chosen.id);
+  const ss = detailSites(), same = s => !!chosen && (s.id === chosen.id || (isHonshaSite(s) && isHonshaSite(chosen))), outside = chosen && !ss.some(same);   // 本社は記入者ごとに分かれていても、一覧では1つ
   $("inSite").innerHTML = '<option value="">現場名を選んでください</option>' +
     (outside ? `<option value="${esc(chosen.id)}" selected>選択中（絞り込み対象外）：${esc(siteLabel(chosen))}</option>` : "") +
-    ss.map(s => `<option value="${esc(s.id)}"${s.id === UI.site ? " selected" : ""}>${esc(siteLabel(s))}${s.完了 ? "（完了）" : ""}</option>`).join("");
+    ss.map(s => `<option value="${esc(s.id)}"${same(s) ? " selected" : ""}>${esc(siteLabel(s))}${s.完了 ? "（完了）" : ""}</option>`).join("");
   if (!chosen) $("inSite").value = "";
   $("siteCount").textContent = ss.length + "件" + (!ss.length ? "（条件に合う現場はありません）" : "");
   const siteBtn = (s, sub) => {
     const m = detailMeta(s), g = DB.元請.find(x => x.id === s.元請id);
     const meta = sub ?? [s.コード, m.period ? m.period + "期" : "", m.area, genName(g)].filter(Boolean).join(" ／ ");
-    return `<button type="button" class="site-choice${s.id === UI.site ? " selected" : ""}" data-select-site="${esc(s.id)}"><b>${esc(s.略称 || s.名前)}</b>${s.略称 && s.略称 !== s.名前 ? `<span>${esc(s.名前)}</span>` : ""}<small>${esc(meta)}</small></button>`;
+    return `<button type="button" class="site-choice${same(s) ? " selected" : ""}" data-select-site="${esc(s.id)}"><b>${esc(s.略称 || s.名前)}</b>${s.略称 && s.略称 !== s.名前 ? `<span>${esc(s.名前)}</span>` : ""}<small>${esc(meta)}</small></button>`;
   };
-  const hon = DB.現場.find(isHonshaSite);
+  const hon = honBase();
   if ($("sitePinned")) $("sitePinned").innerHTML = hon ? siteBtn(hon, "常時表示（本社勤務）") : "";
   $("siteResults").innerHTML = ss.length ? ss.map(s => siteBtn(s)).join("") : '<p>条件に合う現場はありません。絞り込み条件を変えてください。</p>';
   saveUI(); detailRenderBrowse();
@@ -123,6 +123,7 @@ function detailCommit() {
 }
 function detailSelectSite(id, date) {
   detailCommit(); askEmptyPages();
+  id = honMine(id, date || UI.day);   // 本社は自分の日報へ（2026-12-25）
   const s = DB.現場.find(x => x.id === id);
   UI.site = s ? s.id : null; UI.gen = s ? s.元請id : null;
   if (s && UI.newForm) {   // 新規の日報で先に選んだ区分を、この現場のこの日に（まだ書いていない日は覚えるだけ。書き始めたときに入る）
@@ -168,7 +169,7 @@ function detailOpenPeople(purpose) {
 // その現場に行った人：その現場の日報の 記入者・作業員（下の表）・外注（名前）と、現場の名簿
 function detailSitePeople(id) {
   const s = DB.現場.find(x => x.id === id), out = new Set(); if (!s) return out;
-  Object.values(s.日 || {}).forEach(d => { if (!d) return; if (d.担当者) out.add(nk(d.担当者)); [...(d.下 || []), ...(d.外注 || [])].forEach(r => { if (r && r[0]) out.add(nk(r[0])); }); });
+  (isHonshaSite(s) ? DB.現場.filter(isHonshaSite) : [s]).flatMap(x => Object.values(x.日 || {})).forEach(d => { if (!d) return; if (d.担当者) out.add(nk(d.担当者)); [...(d.下 || []), ...(d.外注 || [])].forEach(r => { if (r && r[0]) out.add(nk(r[0])); }); });
   (s.作業員 || []).forEach(w => { if (w && w.名前) out.add(nk(w.名前)); });
   return out;
 }
@@ -299,7 +300,7 @@ function detailInit() {
   const pickSiteFromDlg = e => {
     const b = e.target.closest("[data-select-site]"); if (!b) return;
     UI.detailView = "site"; closeDlg($("dSite")); const k = UI.day; detailSelectSite(b.dataset.selectSite);
-    if (!day()) detailNewDay(b.dataset.selectSite, k);
+    if (!day()) detailNewDay(UI.site, k);
   };
   if ($("sitePinned")) $("sitePinned").onclick = pickSiteFromDlg;
   $("siteResults").onclick = pickSiteFromDlg;

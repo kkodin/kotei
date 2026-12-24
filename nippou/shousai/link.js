@@ -152,6 +152,7 @@ async function linkPull(s, k) {
   const E = LK.entry && LK.entry.site === s.id && LK.entry.k === k && LK.entry.rid && (!day() || !saved) ? LK.entry : null;
   if (E && E.hon) pickHon = true;
   docs.forEach(doc => (((doc.日 || {})[k] || {}).行 || []).forEach(r => {
+    if (isHonPart(s) && nk(doc.名前) !== nk(s.書き手)) return;   // 本社は記入者ごと：ほかの人が工事日報に書いた本社の分は入れない（2026-12-25）
     const picked = E && r.id === E.rid; if (picked && r.行先 === "本社") pickHon = true;
     // 押した行は、名前が詳細日報の現場名とちがっても（阿久和南道路改良 ↔ 正式名の 造成工事。2026-11-21）この現場の行（開くときに現場を決めた行なので）
     if (!r.行先 || !(picked || sameSite(s, r)) || r.詳細 || r.書式 || (!picked && /^(jouyou|haichi):/.test(String(r.取込 || "")))) return;   // 書式のある行は、この用紙で書いた日報そのもの
@@ -393,12 +394,13 @@ function linkEntry(n) {
   // その日の日報が入っている方を先に。どちらにも無ければ 名前がそのまま同じ現場 → 工事コード → 名前の近い現場
   const code = q.get("code"), name = q.get("name"), dk = q.get("d") || "";
   const byCode = DB.現場.filter(v => code && String(v.コード) === code), byName = name ? bestOf(DB.現場, v => siteScore(v, name)) : [];
-  const x = [...byName.filter(v => siteScore(v, name) === 3), ...byCode].find(v => dk && hasData(v.日[dk])) || byName.find(v => siteScore(v, name) === 3) || byCode[0] || byName[0];
+  let x = [...byName.filter(v => siteScore(v, name) === 3), ...byCode].find(v => dk && hasData(v.日[dk])) || byName.find(v => siteScore(v, name) === 3) || byCode[0] || byName[0];
   if (!x) {   // 現場一覧を読む前かもしれないので、しばらく待ってから探し直す。見つからなければ知らせる
     if ((n || 0) < 6) setTimeout(() => linkEntry((n || 0) + 1), 2000);
     else toast(`「${name || code}」は詳細日報の現場にまだありません。「現場名を選ぶ」か「現場・名簿」で現場を足してから開いてください`, 8000);
     return;
   }
+  if (isHonshaSite(x)) { const who = q.get("w") || q.get("p") || ME.名前; x = honOf(who, dk); LK.hon = { who, k: dk, id: x.id }; }   // 本社は記入者ごと。日報を読み終わったら writer.js がもう一度探す
   history.replaceState(null, "", location.pathname + (DEMO ? "?demo" : ""));
   // 工事日報で押した行（まだ日報の書式で書いていない行）：その人を記入者に、その行の中身を用紙に（2026-11-21 ユーザー）
   LK.entry = q.get("w") || q.get("rid") ? { site: x.id, k: q.get("d") || "", w: q.get("w") || "", rid: q.get("rid") || "", hon: q.get("hon") === "1", imp: q.get("imp") === "1" } : null;

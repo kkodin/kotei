@@ -57,12 +57,13 @@ function rowOfDay(s, k, d, old) {
   const hon = isHonshaSite(s) || !!d.本社, place = hon ? { 行先: "本社", コード: "" } : { 行先: s.略称 || s.名前, コード: s.コード || "" };
   const row = { ...(old || {}), id: (old && old.id) || uid(), ...place, 始め: self ? self[1] || "" : "", 終わり: self ? self[2] || "" : "", 終日: false, 区分: sh,
     作業行: L.length ? L : [{ 予定: "", 報告: "" }], 作業: L.map(l => l.報告 || l.予定).join("\n"), 予定: (old && old.予定) || { 人: [], 外注: [], 機械: [] },
-    人: ppl, 外注: [...gai.values()], 機械: mach, 記入者: w, 書式: { ...JSON.parse(JSON.stringify(d)), 現場id: s.id }, 更新: now() };
+    人: ppl, 外注: [...gai.values()], 機械: mach, 記入者: w, 書式: { ...JSON.parse(JSON.stringify(d)), 現場id: honId(s.id) }, 更新: now() };
   if (self) delete row.本人; else row.本人 = false;   // 記入者が作業員に入っていなければ代理で書いた日報
   if (hon && !isHonshaSite(s)) row.関連現場 = { 名前: s.略称 || s.名前, コード: s.コード || "" }; else delete row.関連現場;
   return row;
 }
-const isMine = (r, sid) => r && r.書式 && r.書式.現場id === sid;
+const honId = id => { if (String(id || "").startsWith(HONSHA_ID)) return HONSHA_ID; const b = honBase(); return b && b.id === id ? HONSHA_ID : id; };   // 本社は記入者ごとに分けてあっても、ファイルでは c_honsha（スマホ・工事日報と同じ）
+const isMine = (r, sid) => r && r.書式 && honId(r.書式.現場id) === honId(sid);
 
 /* ---------- 合わせる（読む → 書く）。sync（現場ごとのファイル）のあとに流す ---------- */
 async function writerSync() {
@@ -79,13 +80,14 @@ async function writerSync() {
       const r = await wStore.get(it.name); if (!r) continue;
       WS.files[it.name] = r.eTag; WS.cache[it.name] = r.data;
     }
-    WS.seen = {}; WS.unknown = [];
+    WS.seen = {}; WS.unknown = []; honFit();
     for (const it of listed) {
       const data = WS.cache[it.name]; if (!data) continue;
       Object.entries(data.日 || {}).forEach(([k, dd]) => (dd.行 || []).forEach(row => {
         if (!row.書式 || k < MOVE_FROM) return;
-        const s = DB.現場.find(x => x.id === row.書式.現場id) || DB.現場.find(x => row.コード && String(x.コード) === String(row.コード));
+        let s = DB.現場.find(x => x.id === row.書式.現場id) || (honId(row.書式.現場id) === HONSHA_ID ? honBase() : null) || DB.現場.find(x => row.コード && String(x.コード) === String(row.コード));
         if (!s) { WS.unknown.includes(it.name + " " + k) || WS.unknown.push(it.name + " " + k); return; }
+        if (isHonshaSite(s) && (row.書式.担当者 || data.名前)) s = honPart(row.書式.担当者 || data.名前);   // 本社は記入者ごと
         const key = wKey(s.id, k); (WS.seen[key] ||= []).includes(it.name) || WS.seen[key].push(it.name);
         const b = { ...row.書式 }; delete b.現場id;
         WS.where[key] = it.name; WS.done[key] = true;
@@ -116,6 +118,7 @@ async function writerSync() {
     for (const s of DB.現場) {
       for (const [k, d] of Object.entries(s.日)) {
         if (k < MOVE_FROM || !hasData(d)) continue;
+        if (!d.担当者 && isHonPart(s)) d.担当者 = s.書き手;
         if (!d.担当者 && !(await fillFromHaichi(s, k, d))) continue;   // 記入者が空 → 配置表のこの現場の「担当」。決まらなければ現場ごとのファイルのまま
         d.保存先 = "記入者";
         const key = wKey(s.id, k), text = JSON.stringify(d); if (WS.sent[key] === text) continue;
@@ -190,7 +193,13 @@ for (const f of ["exportXlsx", "printDays"]) {
 // 現場ごとのファイルには、記入者のファイルへ移した日を書かない（名簿・単価・決まりは残る）
 siteForShare = s => { const days = {}; Object.entries(s.日).forEach(([k, d]) => { if (d && d.仮) return; if (!(k >= MOVE_FROM && WS.done[wKey(s.id, k)] && d.担当者)) days[k] = d; }); return { ...s, 日: days }; };
 const wSync0 = sync;
-sync = async function () { await wSync0(); await writerSync(); if (UI.tab === "sheet") refreshSheet(); if (UI.tab === "sum") renderSum(); };
+// 工事日報から本社の行で開いたとき：日報を読み終わってから、押した人の入っている本社の日報を探し直す（1回だけ）
+function honEntryAgain() {
+  const H = LK.hon; if (!H || !WS.readOk) return; LK.hon = null;
+  if (UI.site !== H.id || UI.day !== H.k || day()) return;
+  const s = honOf(H.who, H.k); if (s && s.id !== UI.site) detailSelectSite(s.id, H.k);
+}
+sync = async function () { await wSync0(); await writerSync(); honEntryAgain(); if (UI.tab === "sheet") refreshSheet(); if (UI.tab === "sum") renderSum(); };
 
 /* ---------- 他の人の日報も直せる（2026-11-17 ユーザー：見るだけをやめる。同時に直すのは「使用中」の札と交代で防ぐ） ----------
    前は「他の人の日報は見るだけ・同じ現場に行った人は『この日報を直す』で直せる」だった。いまは だれの日報でも直せる。
@@ -213,7 +222,7 @@ async function entryTanto() {
   const d = s.日[E.k]; if (d && !d.担当者 && E.tanto) { d.担当者 = E.tanto; d.担当者の元 = `配置表の担当（${h.版}）`; d.更新 = now(); save(); }
   if (UI.site === E.site && UI.day === E.k) refreshSheet();
 }
-ensureDay = function () { const had = day(), d = wEnsure0(); if (d && !had && !d.担当者) { const E = entryNow(); d.担当者 = E && E.imp ? entryWriter() : entryWriter() || myName(); } return d; };   // 配置表から取り込んだ行は自分を記入者にしない
+ensureDay = function () { const had = day(), d = wEnsure0(); if (d && !had && isHonPart(site())) { d.担当者 = site().書き手; return d; } if (d && !had && !d.担当者) { const E = entryNow(); d.担当者 = E && E.imp ? entryWriter() : entryWriter() || myName(); } return d; };   // 配置表から取り込んだ行は自分を記入者にしない
 
 /* ---------- 記入者を押す → その人の日報を見る（2026-11-17 ユーザー：人を選んでもその人の日報に行かなかった） ----------
    1) この日に、その人が記入者の日報 → 2) この日に、その人が作業員・外注に入っている日報 → 3) この日より前で、いちばん近い日のその人の日報。
@@ -285,10 +294,10 @@ detailPickPerson = function (name) {
   closeDlg($("dPeople"));
   VIEW_PERSON = person.name;   // この人の日報を見る（日付タブもこの人の日報へ）
   const k = UI.day, pref = detailPeopleState.onlySite ? detailPeopleState.site : "", all = wPersonDays(person.name);
-  const rank = x => (x.s.id === pref ? 0 : 2) + (x.w ? 0 : 1);
+  const ps = DB.現場.find(x => x.id === pref), inPref = x => x.s.id === pref || (isHonshaSite(ps) && isHonshaSite(x.s)), rank = x => (inPref(x) ? 0 : 2) + (x.w ? 0 : 1);
   const today = all.filter(x => x.k === k).sort((a, b) => rank(a) - rank(b));
   let hit = today[0], moved = false;
-  if (!hit) { const before = all.filter(x => x.k < k && (!pref || x.s.id === pref)).sort((a, b) => b.k.localeCompare(a.k) || rank(a) - rank(b)); hit = before[0] || all.filter(x => x.k < k).sort((a, b) => b.k.localeCompare(a.k))[0]; moved = !!hit; }
+  if (!hit) { const before = all.filter(x => x.k < k && (!pref || inPref(x))).sort((a, b) => b.k.localeCompare(a.k) || rank(a) - rank(b)); hit = before[0] || all.filter(x => x.k < k).sort((a, b) => b.k.localeCompare(a.k))[0]; moved = !!hit; }
   if (!hit) { toast(`${person.name} さんの日報は、${jpDate(k)} とそれより前にはありません`, 5000); return; }
   UI.detailWriter = person.name; UI.detailView = "site";
   detailSelectSite(hit.s.id, hit.k);

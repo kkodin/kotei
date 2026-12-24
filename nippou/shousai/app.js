@@ -170,7 +170,7 @@ function normTime(v) {
   return v;
 }
 const toMin = t => { const m = String(t || "").match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
-function normNum(v) { v = han(v).replace(/,/g, ""); if (v === "") return ""; const x = Number(v.replace(/[^\d.\-]/g, "")); return isNaN(x) || /[^\d.\-]/.test(v) ? v : String(x); }
+function normNum(v) { v = han(v).replace(/,/g, "").replace(/(\d)。(?=\d)/g, "$1."); if (v === "") return ""; const x = Number(v.replace(/[^\d.\-]/g, "")); return isNaN(x) || /[^\d.\-]/.test(v) ? v : String(x); }
 function normNin(v) { v = han(v); if (v === "") return ""; const m = v.match(/^(\d+)\s*(名|人)?$/); return m ? m[1] + "名" : v; }
 const ninNum = v => { const m = String(v || "").match(/(\d+)/); return m ? +m[1] : 0; };
 function normalize(kind, v) {
@@ -1025,7 +1025,7 @@ function buildSheet() {
       normalize: (c, v) => normalize(cols[c].k, v),
       bad: (c, raw, v) => cols[c].k === "time" && String(raw).trim() && !/^(1?\d|2[0-4]):[0-5]\d$/.test(v) ? `「${raw}」は時刻として読めません（例：2100 → 21:00）` : "",
       // 作業内容（上の欄）は自由記入だけ：選択肢・補い・▾ は出さない（2026-10-31 ユーザー）
-      complete: (c, v) => { if (key === "up" || cols[c].k === "time") return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
+      complete: (c, v) => { if (key === "up" || ["time", "num", "hrs", "nin"].includes(cols[c].k)) return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
       list: c => key === "up" ? [] : colWords(key, di(key, c), curRow(key)).filter(v => !candidateHidden(key, di(key, c), v)),
       hideCandidate: (c, v) => hideGridCandidate(key, di(key, c), v),
       pick: (c, value, done, byBtn) => {
@@ -1074,11 +1074,14 @@ function buildSheet() {
   const hv = (id, f, norm) => $(id).addEventListener("change", () => {
     const s = site(); if (!s) return;
     if (!canEdit()) { refreshSheet(); return; }
+    const v = norm ? norm($(id).value) : $(id).value.trim(), hon = f === "担当者" && isHonshaSite(s);
+    if (hon && v) { const t = honFind(v); if (t && t.id !== s.id && hasData(t.日[UI.day])) { toast(`${v} さんの ${jpDate(UI.day)} の本社の日報はもうあります。記入者は変えていません`, 5000); refreshSheet(); return; } }
     pushUndo();
-    const d = ensureDay(), v = norm ? norm($(id).value) : $(id).value.trim();
+    const d = ensureDay();
     $(id).value = v; d[f] = v; d.更新 = now();
     if (f === "担当者" && v) s.担当者 = v;
     if (!hasData(d)) dropDay(s, UI.day);
+    if (hon) { save(); renderAll(); return; }   // 本社は記入者ごと：その人の本社へ移して開き直す
     save(); renderTabs(); detailRenderBrowse();
   });
   $("hDate").addEventListener("click", openCal);
@@ -1751,7 +1754,48 @@ function siteMatch(name, m) {
 }
 // 本社の「現場」（どの端末でも同じ id。共有の 現場_c_honsha.json になる）
 const HONSHA_ID = "c_honsha";
-const isHonshaSite = s => !!s && (s.id === HONSHA_ID || (!s.コード && nk(s.名前) === nk("本社")));
+const isHonshaSite = s => !!s && (s.id === HONSHA_ID || isHonPart(s) || (!s.コード && nk(s.名前) === nk("本社")));
+/* 本社の日報は記入者ごと（2026-12-25 ユーザー：本社での作業を入れようとしたら、ほかの人が本社で行ったことが出てきた）
+   日報は「同じ現場・同じ日に1つ」の作りなので、本社だけは画面の中で記入者ごとの現場（id＝c_honsha~<記入者>）に分ける。
+   ・持つのは 日・消した日・書き手 だけ。名前・名簿・定時・単価などの決まりは、元の本社（honBase）のものを読み書きする（下の Proxy）。
+   ・共有は今までどおり：日報は記入者のファイル（個人_…json）に 現場id＝c_honsha で書く（writer.js）。記入者ごとの現場は 現場_….json に書かない（shareable）。
+   ・元の本社に残るのは、記入者の決まっていない日と MOVE_FROM より前の日だけ。 */
+const isHonPart = s => !!s && String(s.id || "").startsWith(HONSHA_ID + "~");
+const honBase = () => DB.現場.find(x => x.id === HONSHA_ID) || DB.現場.find(x => !isHonPart(x) && isHonshaSite(x)) || null;
+const HON_FROM = "2026-11-01";   // writer.js の MOVE_FROM と同じ（writer.js は後から読むので、ここにも置く）
+const HON_OWN = new Set(["id", "書き手", "日", "消した日"]), HON_PX = new WeakSet(), HON0 = fixSite({ id: HONSHA_ID, 名前: "本社", 略称: "本社" });
+function honProxy(id, who, days, gone) {
+  const own = { id, 書き手: who, 日: days || {}, 消した日: gone || {} }, at = k => typeof k === "symbol" || HON_OWN.has(k) ? own : honBase() || HON0;
+  const p = new Proxy(own, { get: (o, k) => at(k)[k], set: (o, k, v) => { at(k)[k] = v; return true; }, has: (o, k) => k in at(k), deleteProperty: (o, k) => delete at(k)[k] });
+  HON_PX.add(p); return p;
+}
+const honFind = who => DB.現場.find(x => x.id === HONSHA_ID + "~" + nk(who)) || null;
+function honPart(who) { let p = honFind(who); if (!p) { p = honProxy(HONSHA_ID + "~" + nk(who), masterName(who) || who); DB.現場.push(p); } return p; }
+// 本社の日報を、記入者ごとの現場へ振り分ける（開いたとき・読んだあと・記入者を替えたとき）
+function honFit() {
+  DB.現場.forEach((s, i) => { if (isHonPart(s) && !HON_PX.has(s)) DB.現場[i] = honProxy(s.id, s.書き手 || s.id.slice(HONSHA_ID.length + 1), s.日, s.消した日); });
+  const base = honBase(); if (!base) return;
+  for (const s of DB.現場.filter(isHonshaSite)) for (const [k, d] of Object.entries(s.日)) {
+    if (!d || d.仮) continue;
+    const to = k < HON_FROM ? base : d.担当者 ? honPart(d.担当者) : s; if (to.id === s.id) continue;
+    const old = to.日[k];
+    if (old && hasData(old) && isHonPart(s)) { d.担当者 = s.書き手; continue; }   // その人の日報がもうある：上書きしない
+    if (!old || !hasData(old) || (d.更新 || "") > (old.更新 || "")) { to.日[k] = d; delete to.消した日[k]; }
+    delete s.日[k]; if (isHonPart(s)) s.消した日[k] = now();   // 前の記入者のファイルからも外す
+    if (UI.site === s.id && UI.day === k) { UI.site = to.id; UNDO = []; REDO = []; }
+  }
+}
+// 本社を開くとき：元の本社（一覧の「本社」）→ 自分の本社。記入者の無い日が元の本社に残っていればそのまま
+function honMine(id, k) {
+  const s = DB.現場.find(x => x.id === id); if (!s || !isHonshaSite(s) || isHonPart(s) || hasData(s.日[k]) || !nk(ME.名前)) return id;
+  return honPart(ME.名前).id;
+}
+// 工事日報で押した人（who）の本社の日報：その人が記入者 → その人が作業員に入っている → その人の本社（まだ無い）
+function honOf(who, k) {
+  const L = DB.現場.filter(x => isHonPart(x) && hasData(x.日[k])), n = nk(who);
+  return L.find(x => nk(x.書き手) === n) || L.find(x => rowsOf(x.日[k]).some(r => r && r[0] && nk(r[0]) === n)) || (n ? honPart(who) : honBase());
+}
+const realSites = () => DB.現場.filter(x => !isHonPart(x));   // 現場の一覧・件数に出すもの
 // 現場一覧の現場を、このブラウザの元請・現場に入れる（日報のある現場は名前で結び付ける。入っている値は変えない）
 function syncMasterSites() {
   const lim = addD(ymd(new Date()), -400);
@@ -1763,7 +1807,7 @@ function syncMasterSites() {
     return g;
   };
   // 本社（2026-11-18 ユーザー：本社勤務の日報も書けるように、現場名に「本社」を置く。元請は「自社」）
-  if (!DB.現場.some(isHonshaSite)) { DB.現場.push(fixSite({ id: HONSHA_ID, 元請id: genOf("自社").id, 名前: "本社", 略称: "本社", 設定更新: now() })); changed = true; }
+  if (!honBase()) { DB.現場.push(fixSite({ id: HONSHA_ID, 元請id: genOf("自社").id, 名前: "本社", 略称: "本社", 設定更新: now() })); changed = true; }
   for (const m of MS.現場) {
     let s = DB.現場.find(x => x.コード && x.コード === m.コード) || DB.現場.find(x => !x.コード && !isHonshaSite(x) && siteMatch(x.名前, m));
     const recent = !m.工期至 || m.工期至 >= lim;
@@ -2000,7 +2044,7 @@ const fileOf = id => "現場_" + id + ".json";
 let siteForShare = s => s;
 const docOf = s => JSON.stringify({ 形式: "常用日報の現場", 版: 1, 元請名: (DB.元請.find(g => g.id === s.元請id) || {}).名前 || "", 現場: siteForShare(s) });
 // 共有に出す現場：日報か、消した日か、直した決まりがあるもの（マスタから作っただけの空の現場は出さない）
-const shareable = s => Object.keys(s.日).length || Object.keys(s.消した日).length || s.設定更新;
+const shareable = s => !isHonPart(s) && (Object.keys(s.日).length || Object.keys(s.消した日).length || s.設定更新);
 // このブラウザの現場（a）と共有の現場（b）を合わせる
 function mergeSite(a, b) {
   fixSite(b);
@@ -2032,7 +2076,7 @@ async function sync() {
     for (const it of await store.list()) {
       if (it.name === "共通.json") { commonIt = it; continue; }
       const m = it.name.match(/^現場_(.+)\.json$/); if (!m) continue;
-      const id = m[1], f = SY.files[id];
+      const id = m[1], f = SY.files[id]; if (id.startsWith(HONSHA_ID + "~")) continue;
       if (f && f.eTag === it.eTag) continue;
       const r = await store.get(it.name); if (!r || !r.data || !r.data.現場) continue;
       const rs = r.data.現場;
@@ -2452,6 +2496,7 @@ function showTab(t) {
   if (t === "sheet") refreshSheet();
 }
 function renderAll() {
+  honFit();
   renderPickers();
   if (UI.site !== LOCK.site) takeLock(false);
   showDayBtn();
@@ -2757,7 +2802,7 @@ function renderMaster() {
   cut("master", "マスタ・データ");
   h.push(`<h3 class="sh">元請業者</h3><div class="mrow"><div class="mbox"><table class="ed"><tr><th>元請業者名</th><th>現場数</th><th></th></tr>`);
   // 2026-12-04 ユーザー：日報で新しく現場名（元請）を足すことは基本的にない → 元請は現場マスタから。ここでは足さない・名前を直さない
-  for (const x of DB.元請) h.push(`<tr class="${x.id === UI.gen ? "on" : ""}"><td style="min-width:240px">${esc(x.名前)}</td><td class="r">${DB.現場.filter(y => y.元請id === x.id).length}</td><td class="btn"><button class="sub small" data-pickgen="${x.id}" title="この元請の現場を現場一覧で出す">現場を見る</button></td></tr>`);
+  for (const x of DB.元請) h.push(`<tr class="${x.id === UI.gen ? "on" : ""}"><td style="min-width:240px">${esc(x.名前)}</td><td class="r">${realSites().filter(y => y.元請id === x.id).length}</td><td class="btn"><button class="sub small" data-pickgen="${x.id}" title="この元請の現場を現場一覧で出す">現場を見る</button></td></tr>`);
   h.push(`</table><p class="note">元請業者は現場マスタ（受注報告書・工事部会資料など）から入ります。</p></div></div>`);
   cut("gen", "元請業者");
   // 現場一覧：元請で分けず、全部の現場を 現場コード・現場名 で出す（2026-12-04 ユーザー：現場マスタがあるので現場名・現場コードで。
@@ -2769,11 +2814,11 @@ function renderMaster() {
     const mOf = x => MS.現場.find(m => x.コード && String(m.コード) === String(x.コード)) || (!x.コード && !isHonshaSite(x) ? MS.現場.find(m => siteMatch(x.名前, m)) : null) || null;
     const amt = v => v === "" || v == null ? "" : isNaN(Number(String(v).replace(/[,円]/g, ""))) ? esc(v) : Number(String(v).replace(/[,円]/g, "")).toLocaleString("ja-JP");
     const md = d => d ? String(d).slice(0, 10).replace(/-/g, "/") : "";
-    const nM = DB.現場.filter(mOf).length;
-    h.push(`<h3 class="sh">現場一覧（${DB.現場.length} 件）</h3><p class="note">現場マスタ（NAS の受注台帳などから毎朝作る現場一覧）にある現場は、現場コード・現場名・元請・発注者・受注金額・工期・担当・場所をマスタから出します（${nM} 件。直すときは元の台帳を直してください）。<br>この画面で決めるのは「区分」「完了」です。</p>
+    const nM = realSites().filter(mOf).length;
+    h.push(`<h3 class="sh">現場一覧（${realSites().length} 件）</h3><p class="note">現場マスタ（NAS の受注台帳などから毎朝作る現場一覧）にある現場は、現場コード・現場名・元請・発注者・受注金額・工期・担当・場所をマスタから出します（${nM} 件。直すときは元の台帳を直してください）。<br>この画面で決めるのは「区分」「完了」です。</p>
       <div class="btns"><label>元請 <select id="mSiteG"><option value="">（すべて）</option>${[...new Set(DB.現場.map(x => { const m = mOf(x); return m && m.元請 || genName(DB.元請.find(y => y.id === x.元請id)); }).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja")).map(v => `<option>${esc(v)}</option>`).join("")}</select></label><label>絞り込み <input id="mSiteQ" type="search" placeholder="現場名・現場コード・元請・発注者・担当" autocomplete="off" style="width:280px"></label><span id="mSiteN" class="note"></span></div>
       <div class="mrow"><div class="mbox site-table"><table class="ed sites"><tr><th>現場コード</th><th>現場名（社内）</th><th>正式名称（日報・Excel に出る名前）</th><th>元請業者</th><th>発注者</th><th>受注金額（円）</th><th>工期</th><th>担当</th><th>場所</th><th title="常用＝請負とは別に使ったものを請求する／請負＝請負の範囲（常用の計算に入れない）。日報の上で日ごとに変えられます。ここで変えると、区分を決めていない日がこの区分になります">区分</th><th>完了</th><th>日報の日数</th><th></th></tr>`);
-    for (const x of DB.現場.slice().sort((a, b) => (!!a.完了 - !!b.完了) || String(b.コード || "").localeCompare(String(a.コード || "")))) {
+    for (const x of realSites().sort((a, b) => (!!a.完了 - !!b.完了) || String(b.コード || "").localeCompare(String(a.コード || "")))) {
       const m = mOf(x), gn = m ? m.元請 || genName(DB.元請.find(y => y.id === x.元請id)) : genName(DB.元請.find(y => y.id === x.元請id));
       const q = nk([x.コード, x.略称, x.名前, gn, m && m.発注者, m ? m.担当 : x.現場担当者, m && m.場所].join(" "));
       h.push(`<tr class="${x.id === UI.site ? "on" : ""}${x.完了 ? " done" : ""}" data-q="${esc(q)}" data-g="${esc(gn)}">` + (m
@@ -3356,7 +3401,7 @@ function kouSrc(x) {
 }
 const laborRows = (x, k) => (x.単価 || []).filter(p => p.区分 === "労務" && nk(p.名前) === nk(k) && [p.昼, p.夜, p.残業].some(numOk));
 function kouCopyHTML(s) {
-  const src = DB.現場.filter(x => x !== s && kouSrc(x).length).sort((a, b) => siteLabel(a).localeCompare(siteLabel(b), "ja"));
+  const src = realSites().filter(x => x !== s && !(isHonshaSite(x) && isHonshaSite(s)) && kouSrc(x).length).sort((a, b) => siteLabel(a).localeCompare(siteLabel(b), "ja"));
   const from = src.find(x => x.id === KCP), mine = siteKou(s), has = k => mine.some(m => loose(m) === loose(k));
   return `<div class="skcp"><h4>ほかの現場の工種を使う</h4>` + (!src.length ? `<p class="note">工種のある現場がほかにまだありません。</p>` :
     `<div class="btns"><select id="mSkCp"><option value="">写す元の現場を選ぶ</option>${src.map(x => `<option value="${esc(x.id)}"${x === from ? " selected" : ""}>${esc(siteLabel(x))}（${kouSrc(x).length}工種）</option>`).join("")}</select></div>` +
@@ -3973,7 +4018,8 @@ function fromNippou(retry) {
   if (!new URLSearchParams(location.search).has("from")) return;
   let x = null; try { x = JSON.parse(localStorage.getItem("nippou_to_jouyou")); } catch (e) { }
   if (!x || Date.now() - (x.いつ || 0) > 30 * 60 * 1000) return;
-  const s = DB.現場.find(v => x.コード && v.コード === x.コード) || bestOf(DB.現場, v => siteScore(v, x.行先))[0];
+  let s = DB.現場.find(v => x.コード && v.コード === x.コード) || bestOf(DB.現場, v => siteScore(v, x.行先))[0];
+  if (isHonshaSite(s)) s = honOf(x.書いた人 || ME.名前, x.日);
   if (!s) {
     if (!retry) { setTimeout(() => fromNippou(true), 4000); return; }   // サインインして現場一覧を読んだあとにもう一度
     toast(`「${x.行先}」の現場がまだありません。「現場・名簿」で足してから、工事日報でもう一度「詳しく書く」を押してください`, 7000); return;
@@ -3993,6 +4039,7 @@ function fromNippou(retry) {
 
 /* ---------- はじめ ---------- */
 UI.day ||= ymd(new Date());
+honFit();
 if (kouFix()) setTimeout(save, 0);   // 工種の別名・自社名・会社の空欄を日報に当てる（開いたとき）
 buildSheet();
 detailInit();
