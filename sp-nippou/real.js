@@ -4,6 +4,7 @@
      行の 行先・人・外注・機械・作業行 も書式から作る（工事日報の表・一覧にそのまま出る。writer.js の rowOfDay と同じ）。
    ・現場は 工程データ\常用日報\現場_<現場id>.json。現場一覧のコードがあれば 現場id＝"c"＋コード（詳細日報と同じ決まり）。無い現場はここで作る。
    ・同じ現場・同じ日の日報は1つ。だれかが書いていれば、それを開いて直す。
+   ・本社だけは記入者ごとに1つ（2026-12-25 ユーザー。詳細日報の honProxy と同じ考え）。ファイルの形は同じ（現場id＝c_honsha）で、探す・札を取るときに記入者で分ける。
    ・同時に直さないように 常用日報\使用中_<現場id>.json の札（詳細日報と同じ。3分書き直さなければ終わり。交代の頼みにも答える）。
    ・MOVE_FROM（2026-11-01）より前の日は書かない（詳細日報でもその前の日は現場ごとのファイルのまま）。
    データの列（下＝16列・外注・車＝12列・上＝5列）は詳細日報と同じ番号。スマホだけの中身（人ごとの作業内容・機械の区分と分類）は 書式.スマホ に入れる。 */
@@ -86,15 +87,24 @@ async function monthFiles(k) {
   }));
   return list.map(it => it.name).filter(n => R.files[n]);
 }
-// この現場・この日の日報（いちばん新しいもの）
-async function findReport(s, k) {
+// 本社か（本社の日報は記入者ごと）
+const HONSHA = "c_honsha";
+const isHon = s => !!s && (s.id === HONSHA || (!s.コード && pcNk(s.名前) === pcNk("本社")));
+const siteIdOf = s => isHon(s) ? HONSHA : s.id;
+const isRowOf = (x, s) => !!(x && x.書式) && (x.書式.現場id === s.id || x.書式.現場id === siteIdOf(s));
+const rowWriter = (row, doc) => row.書式.担当者 || (doc && doc.名前) || "";
+const lockIdOf = (s, who) => isHon(s) && pcNk(who) ? HONSHA + "~" + pcNk(who) : s.id;   // 使用中の札も記入者ごと（詳細日報と同じ名前）
+// この現場・この日の日報（いちばん新しいもの）。本社は who が記入者のもの。member＝true なら、無ければ who が作業員に入っているもの
+async function findReport(s, k, who, member) {
   const hits = [];
   for (const n of await monthFiles(k)) {
     const dd = ((R.files[n].data || {}).日 || {})[k];
-    (dd && dd.行 || []).forEach(row => { if (row && row.書式 && (row.書式.現場id === s.id || (s.コード && row.コード && String(row.コード) === String(s.コード) && !row.書式.現場id))) hits.push({ file: n, row }); });
+    (dd && dd.行 || []).forEach(row => { if (row && row.書式 && (isRowOf(row, s) || (s.コード && row.コード && String(row.コード) === String(s.コード) && !row.書式.現場id))) hits.push({ file: n, row }); });
   }
   hits.sort((a, b) => String(b.row.書式.更新 || "").localeCompare(String(a.row.書式.更新 || "")));
-  return hits[0] || null;
+  if (!isHon(s)) return hits[0] || null;
+  const n = pcNk(who), inRow = h => [...(h.row.書式.下 || []), ...(h.row.書式.外注 || [])].some(z => z && z[0] && pcNk(z[0]) === n);
+  return hits.find(h => pcNk(rowWriter(h.row, R.files[h.file].data)) === n) || (member && n && hits.find(inRow)) || null;
 }
 
 /* ---------- スマホの日報 ⇔ 詳細日報の用紙（書式） ---------- */
@@ -167,11 +177,11 @@ function rowOf(s, k, d, old) {
   const gai = new Map();
   (d.外注 || []).forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co); g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(g.名前.length); });
   const L = (d.上 || []).filter(r => r && (r[1] || r[4])).map(r => ({ 予定: String(r[1] || ""), 報告: String(r[4] || "") }));
-  const hon = s.id === "c_honsha";
+  const hon = isHon(s);
   const row = { ...(old || {}), id: (old && old.id) || uid(), 行先: hon ? "本社" : s.略称 || s.名前, コード: hon ? "" : s.コード || "", 始め: self ? self[1] || "" : "", 終わり: self ? self[2] || "" : "", 終日: false,
     区分: (self && self[14]) || (d.スマホ && d.スマホ.勤務) || "昼", 作業行: L.length ? L : [{ 予定: "", 報告: "" }], 作業: L.map(l => l.報告 || l.予定).join("\n"),
     予定: (old && old.予定) || { 人: [], 外注: [], 機械: [] }, 人: dn.filter(r => r[0] && pcNk(r[0]) !== pcNk(w)).map(r => r[0]), 外注: [...gai.values()],
-    機械: [...new Set(dn.filter(r => r[5] && Number(r[7]) > 0 && !/通勤/.test(r[5])).map(r => r[5] + (r[6] ? " " + r[6] : "")))], 記入者: w, 書式: { ...JSON.parse(JSON.stringify(d)), 現場id: s.id }, 更新: nowS() };
+    機械: [...new Set(dn.filter(r => r[5] && Number(r[7]) > 0 && !/通勤/.test(r[5])).map(r => r[5] + (r[6] ? " " + r[6] : "")))], 記入者: w, 書式: { ...JSON.parse(JSON.stringify(d)), 現場id: siteIdOf(s) }, 更新: nowS() };
   if (self) delete row.本人; else row.本人 = false;
   delete row.関連現場;
   return row;
@@ -191,22 +201,31 @@ async function realSave(r) {
   if (k < MOVE_FROM) throw new Error(`${jpd(MOVE_FROM)} より前の日は、スマホから本物の日報に書けません（詳細日報で書いてください）`);
   if (!r.記入者) throw new Error("記入者を入れてください");
   const s = await siteFor(r.現場, true);
-  const lk = await lockCheck(s.id);
+  const hon = isHon(s), target = wFileOf(r.記入者, k), lk = await lockCheck(lockIdOf(s, r.記入者));
   if (lk.other) throw Object.assign(new Error(`${lk.by.名前}さんが詳細日報でこの現場を開いています（${hm(lk.by.開始)} から）。閉じるまで保存できません`), { locked: true });
-  const ex = await findReport(s, k);
+  let ex = await findReport(s, k, r.記入者);
+  if (hon) {   // 本社：ほかの人の日報は上書きしない。開いた日報の記入者を替えたときは、前の人のファイルから移す
+    const mine = !!(ex && r.src && r.src.file === ex.file && r.src.更新 === (ex.row.書式.更新 || ""));
+    const moved = !!(r.src && r.src.sid === s.id && r.src.file !== target);   // 開いた日報の記入者を替えた
+    if (ex && !mine && (moved || pcNk(r.記入者) !== pcNk(S.me))) throw new Error(`${r.記入者}さんの ${jpd(k)} の本社の日報はもうあります。上書きしないように、保存をやめました`);
+    if (!ex && r.src && r.src.sid === s.id && r.src.file !== target) {
+      const f = R.files[r.src.file], row = (((((f && f.data) || {}).日 || {})[k] || {}).行 || []).find(x => isRowOf(x, s) && (x.書式.更新 || "") === r.src.更新);
+      if (row) ex = { file: r.src.file, row };
+    }
+  }
   if (ex && (!r.src || r.src.sid !== s.id || r.src.更新 !== (ex.row.書式.更新 || ""))) {
     if (!confirm(`${jpd(k)} ${r.現場} の日報は、${ex.row.書式.担当者 || "だれか"}さんが書いています（${String(ex.row.書式.更新 || "").slice(5, 16)}）。\nスマホの内容で上書きしますか？`)) return false;
   }
   const base = ex ? (() => { const b = { ...ex.row.書式 }; delete b.現場id; return b; })() : null;
-  const d = toShoshiki(r, base), target = wFileOf(r.記入者, k);
+  const d = toShoshiki(r, base);
   await editFile(target, doc => {
-    const dd = doc.日[k] = doc.日[k] || { 行: [], 報告: null }, i = dd.行.findIndex(x => x && x.書式 && x.書式.現場id === s.id);
+    const dd = doc.日[k] = doc.日[k] || { 行: [], 報告: null }, i = dd.行.findIndex(x => isRowOf(x, s));
     const row = rowOf(s, k, d, i >= 0 ? dd.行[i] : ex && ex.file === target ? ex.row : null);
     if (i >= 0) dd.行[i] = row; else dd.行.push(row);
     dd.報告 = dd.報告 || { だれ: r.記入者, いつ: "日報スマホ" }; dd.更新 = nowS();
   }, r.記入者, k);
   // 記入者を替えた → 前の人のファイルから外す（同じ現場・同じ日の日報は1つ）
-  if (ex && ex.file !== target) await editFile(ex.file, doc => { const dd = doc.日[k]; if (!dd) return; dd.行 = (dd.行 || []).filter(x => !(x && x.書式 && x.書式.現場id === s.id)); if (!dd.行.length) dd.報告 = null; }, "", k);
+  if (ex && ex.file !== target) await editFile(ex.file, doc => { const dd = doc.日[k]; if (!dd) return; dd.行 = (dd.行 || []).filter(x => !isRowOf(x, s)); if (!dd.行.length) dd.報告 = null; }, "", k);
   r.src = { file: target, sid: s.id, 更新: d.更新 };
   return true;
 }
@@ -291,18 +310,18 @@ async function takeReportLock(r) {
   if (!realOn() || !r.現場) return;
   try {
     const site = await siteFor(r.現場, false);
-    if (S.rec === r && S.editing) await lockTake(site.id);
+    if (S.rec === r && S.editing) await lockTake(lockIdOf(site, r.記入者));
   } catch (e) { toast("使用状況を確認できませんでした：" + e.message); }
 }
-async function afterSitePick() {
+async function afterSitePick(person) {   // person：カレンダーで押した人（本社のとき、その人の日報を開く）
   const r = S.rec, seq = ++pickSeq;
   if (!realOn() || !r.現場 || !r.日付) { lockTake(""); return; }
   try {
     const s = await siteFor(r.現場, false); if (seq !== pickSeq) return;
     if (s.始業 && !r.src && !r.作業員.length) { const sh = r.勤務 === "夜" ? "夜" : "昼", st = sh === "夜" ? s.夜始業 : s.始業, en = sh === "夜" ? s.夜終業 : s.終業; if (st && en && (r.始業 !== st || r.終業 !== en)) { r.始業 = st; r.終業 = en; render(); } }   // 現場の定時（詳細日報の決まり）
-    if (S.editing) lockTake(s.id);
+    if (S.editing) lockTake(lockIdOf(s, r.記入者));
     if (r.日付 < MOVE_FROM) return;
-    const ex = await findReport(s, r.日付); if (seq !== pickSeq || !ex) return;
+    const ex = await findReport(s, r.日付, person || r.記入者, !!person); if (seq !== pickSeq || !ex) return;
     if (r.src && r.src.sid === s.id && r.src.更新 === (ex.row.書式.更新 || "")) return;   // 開いているものと同じ
     const who = ex.row.書式.担当者 || "だれか", filled = r.作業員.length || r.外注.length || r.機械.length || r.材料.length || r.作業.some(w => w.予定 || w.報告);
     if (filled && !confirm(`${jpd(r.日付)} ${r.現場} の日報は、${who}さんが書いています。\nそれを開きますか？（いまスマホに入れた分は消えます）`)) { toast("開きませんでした。保存するときに上書きするか聞きます", 5000); return; }

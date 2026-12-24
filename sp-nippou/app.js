@@ -78,6 +78,8 @@ function blank() {
   return { id: uid(), 日付: today(), 勤務: "昼", 始業: TEIJI.昼[0], 終業: TEIJI.昼[1], 元請: "", 現場: "", 記入者: S.me, 区分: "請負", 天気: "", 気温: "",
     作業: [{ 予定: "", 報告: "" }], 作業員: [], 機械: [], 材料: [], 外注: [], 車: [], 更新: "" };
 }
+const isHonRec = r => nk(r.現場) === nk("本社");
+const sameRec = (x, r) => x.日付 === r.日付 && sameSite(x.現場, r.現場) && (!isHonRec(r) || nk(x.記入者) === nk(r.記入者));   // 同じ日報か（日報は現場・日で1つ。本社は記入者ごと 2026-12-25）
 const recs = () => { try { return (JSON.parse(localStorage.getItem(LKEY)) || {}).recs || []; } catch (e) { return []; } };
 const putRecs = a => { try { localStorage.setItem(LKEY, JSON.stringify({ recs: a })); return true; } catch (e) { toast("このブラウザに保存できません：" + e.message); return false; } };
 function toast(t, ms) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, ms || 3000); }
@@ -767,12 +769,13 @@ async function browseReportDay(step) {
   try {
     let next = { ...blank(), 日付: k, 現場: current.現場, 元請: current.元請, 区分: current.区分,
       勤務: current.勤務, 始業: current.始業, 終業: current.終業 };
-    const local = recs().find(r => r.日付 === k && sameSite(r.現場, current.現場));
+    if (isHonRec(current)) next.記入者 = current.記入者;   // 本社は、いま見ている人の日報を追う
+    const local = recs().find(r => sameRec(r, { ...current, 日付: k }));
     if (local) next = structuredClone(local);
     // 未送信の控えを優先して残す。それ以外は共有先の最新を読む。
     if (realOn() && current.現場 && !local?.未送信) {
       const site = await siteFor(current.現場, false);
-      const found = await findReport(site, k);
+      const found = await findReport(site, k, current.記入者);
       if (found) {
         const form = { ...found.row.書式 }; delete form.現場id;
         next = fromShoshiki(form, site, k, found.file);
@@ -911,7 +914,7 @@ $("pane").addEventListener("click", e => {
         touch(); render(); afterSitePick();
       } });
     }
-    case "pickMe": { const a = own(); return pick({ title: "記入者", groups: ["社員", "従業員"].map(k => ({ name: k, items: a.filter(p => p.区分 === k).map(p => ({ v: p.名前, kana: p.かな })) })), value: r.記入者, done: set(r, "記入者") }); }
+    case "pickMe": { const a = own(); return pick({ title: "記入者", groups: ["社員", "従業員"].map(k => ({ name: k, items: a.filter(p => p.区分 === k).map(p => ({ v: p.名前, kana: p.かな })) })), value: r.記入者, done: v => { set(r, "記入者")(v); if (isHonRec(r)) takeReportLock(r); } }); }
     case "addHito": return pickWorkers();
     case "pickName": {
       const w = r[l][i];
@@ -1107,7 +1110,7 @@ async function doSave(quiet) {
   if (p.length) { alert("保存できません：\n・" + p.join("\n・")); return false; }
   r.機械 = r.機械.filter(m => m.使用機材 || m.区分 || m.種別 || m.規格);
   r.更新 = new Date().toLocaleString("ja-JP");
-  const a = recs().filter(x => x.id === r.id || !(x.日付 === r.日付 && sameSite(x.現場, r.現場)));   // 同じ現場・同じ日の古い控えは置きかえる（日報は1つ）
+  const a = recs().filter(x => x.id === r.id || !sameRec(x, r));   // 同じ現場・同じ日の古い控えは置きかえる（日報は1つ）
   const keep = () => { const i = a.findIndex(x => x.id === r.id), c = JSON.parse(JSON.stringify(r)); if (i >= 0) a[i] = c; else a.push(c); return putRecs(a); };
   if (!realOn()) { if (keep()) { S.dirty = false; render(); toast("このスマホに控えました（サインインすると本物の日報に書きます）"); } return true; }
   if (LK.sid && !LK.mine && LK.by) { alert(`${LK.by.名前}さんが詳細日報でこの現場を開いています（${hm(LK.by.開始)} から）。閉じるまで保存できません（このスマホには控えます）。`); r.未送信 = true; keep(); render(); return false; }
@@ -1175,7 +1178,7 @@ async function load(kst, mst, kk) {
   S.sites = got.filter(s => s && s.名前).map(s => ({ 名前: s.名前, 段: s.段 || [], バー: s.バー || [] }));
 }
 async function start() {
-  if ($("ver").textContent.includes("__VER__")) $("ver").textContent = "開発中";
+  if ($("ver").textContent.includes("スマホ 12/25 06:33")) $("ver").textContent = "開発中";
   let kst, mst, kk = null;
   if (DEMO) {
     seedDemo(); kst = HX.demoStore("spn_demo_store2", ""); mst = HX.demoStore("spn_demo_store2", "マスタ/"); S.me = "試し　太郎"; realInit(null);
@@ -1199,7 +1202,7 @@ async function start() {
     if (/^\d{4}-\d{2}-\d{2}$/.test(qd)) S.rec.日付 = qd;
     const g = qc ? S.genba.find(x => String(x.コード) === qc) : null, nm = g ? g.名前 || g.正式名 : qn;
     if (nm) { const s = siteNames().find(x => sameSite(x.名前, nm)); S.rec.現場 = s ? s.名前 : nm; if (s && s.元請) { S.rec.元請 = s.元請; S.autoMoto = S.rec.id; } }
-    S.tab = "sagyo"; render(); afterSitePick();
+    S.tab = "sagyo"; render(); afterSitePick(q.get("p") || "");
   }
   const un = recs().filter(x => x.未送信).length;
   if (un) setTimeout(() => toast(`本物の日報に送れていない日報が ${un} つあります（「一覧」から開いて「保存する」）`, 7000), 3500);
