@@ -539,14 +539,14 @@ function koteiIssues() {
 function nkCallout(r, mark) {
   if (!mark) return "";
   const dates = [...NKD[r.id]], note = koteiNote(r, dates);
-  return `<div class="nkc" data-nk="${r.id}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"
+  return `<div class="nkc" data-nk="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"
     title="${esc(mLabel(machine(r.機械)) + "（" + r.区分 + "）：工程外 " + spanText(dates) + "\n" + note)}"
     ><span>${esc(mark.label)}</span></div>`;
 }
 let NK = new Set(), NKD = {};   // NKD＝予約 id → 工程の無い日の Set（線のその日に黄色の斜線。2026-11-30 ユーザー：札が線の頭にあり 12/7 が悪いように見えた）
 function showNk() {
   const L = koteiIssues(); NK = new Set(L.map(x => x.r.id)); NKD = {}; L.forEach(x => { NKD[x.r.id] = new Set(x.ds); });
-  $("nkN").textContent = L.length ? `⚠ 工程に無い日の機械 ${L.length}件` : "";
+  $("nkN").textContent = (L.length ? `⚠ 工程に無い日の機械 ${L.length}件` : "") + (KT.err ? `${L.length ? "　" : ""}⚠ ${KT.err}` : "");
   if (!$("nkBox").hidden) openNk();
   return L;
 }
@@ -587,16 +587,20 @@ async function loadKotei() {
   try {
     const base = `/drives/${f.driveId}/items/${f.itemId}`;
     let url = base + "/children?$select=name,eTag,id&$top=999", items = [];
-    while (url) { const res = await g(url.replace(GRAPH, "")); if (!res.ok) return; const j = await res.json(); items = items.concat(j.value || []); url = j["@odata.nextLink"] || ""; }
+    while (url) { const res = await g(url.replace(GRAPH, "")); if (!res.ok) throw httpErr(res, "工程データ"); const j = await res.json(); items = items.concat(j.value || []); url = j["@odata.nextLink"] || ""; }
     const want = items.filter(it => /^現場_.+\.json$/.test(it.name) || it.name === "休日.json");
-    let changed = !KT.ready;
+    let changed = !KT.ready; const ng = [];   // ng＝読めなかったファイル（1つ読めなくても、ほかの現場の判定は続ける。2026-12-28）
     const docs = KT.docs || (KT.docs = {});
     await Promise.all(want.map(async it => {
       if (KT.tags[it.name] === it.eTag && docs[it.name]) return;
-      const res = await g(`/drives/${f.driveId}/items/${it.id}/content`); if (!res.ok) return;
-      docs[it.name] = await res.json(); KT.tags[it.name] = it.eTag; changed = true;
+      try {
+        const res = await g(`/drives/${f.driveId}/items/${it.id}/content`); if (!res.ok) throw httpErr(res, it.name);
+        docs[it.name] = await res.json(); KT.tags[it.name] = it.eTag; changed = true;
+      } catch (e) { ng.push(it.name); console.warn("工程データを読めませんでした", it.name, e); }
     }));
     Object.keys(docs).forEach(n => { if (!want.some(it => it.name === n)) { delete docs[n]; delete KT.tags[n]; changed = true; } });
+    const er = ng.length ? `工程表の一部を読めていません（${ng.length}件。工程外の判定に抜けがあります）` : "";
+    if (er !== (KT.err || "")) { KT.err = er; changed = true; }
     if (!changed) return;
     KT.sites = Object.entries(docs).filter(([n, d]) => ktIsSiteFile(n, d) && !d.消した).map(([, d]) => d);
     KT.rest = new Set((docs["休日.json"]?.休み) || []);
@@ -604,7 +608,7 @@ async function loadKotei() {
     const before = KT.last, L = koteiIssues(), now = L.map(x => x.r.id + ":" + x.ds.join(",")).sort().join("|"); KT.last = now;
     if (S.tab === "chart") renderChart(); else showNk();
     if (!first && now && now !== before) toast(`工程表が変わりました。工程に無い日に機械の予定が ${L.length}件あります（上の「⚠ 工程に無い日の機械」）`);
-  } catch (e) { console.warn("工程データを読めませんでした", e); }
+  } catch (e) { console.warn("工程データを読めませんでした", e); KT.err = `工程表を読めていません${KT.ready ? "（前に読んだ工程で判定）" : "（工程外は判定できません）"}`; showNk(); }
 }
 /* 入れる・動かす前の確認（2026-11-30 ユーザー：同じ機械を同じ時間帯にほかへ入れようとしたら警告。理由があって重ねることもあるので入れることはできる）。
    before＝直す前の予約（前から重なっていて、重なり方が変わらなければ聞かない）。true＝入れてよい */
@@ -673,11 +677,11 @@ let memoCx = null;
 function memoWidth(t) {   // 札の幅（字の幅＋余白）
   memoCx = memoCx || document.createElement("canvas").getContext("2d");
   memoCx.font = `700 ${11.5 * (FONTS[S.font]?.k || 1)}px ${getComputedStyle(document.body).fontFamily}`;
-  return Math.ceil(memoCx.measureText(t).width) + 18;
+  return Math.ceil(Math.max(...t.split("\n").map(x => memoCx.measureText(x).width))) + 18;   // 改行があれば、いちばん長い行
 }
 function memoHtml(r, mark) {
   if (!mark) return "";
-  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"><span>${esc(mark.label)}</span></div>`;
+  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ln:${mark.lines};--ax:${mark.x - mark.left}px"><span>${esc(mark.label)}</span></div>`;
 }
 /* 予約の各段の上に、警告（工程外）と いつも出すメモ の専用の場所を確保する。横に重なるものは別の段へ置く。 */
 function nkLayout(list, layout, from, to, dw, rh, wishGap) {
@@ -687,7 +691,7 @@ function nkLayout(list, layout, from, to, dw, rh, wishGap) {
     if (memoOn(r)) {
       const s = Math.max(0, dayDiff(from, r.開始)) * dw, end = Math.min(chartWidth, (dayDiff(from, r.終了) + 1) * dw);
       const label = "メモ：" + r.メモ, width = Math.min(chartWidth, memoWidth(label));
-      rows[layout.at[r.id]].push({ id: r.id, memo: true, x: s + dw / 2, label, left: Math.max(0, Math.min(s, chartWidth - width)), width, end });
+      rows[layout.at[r.id]].push({ id: r.id, memo: true, x: s + dw / 2, label, left: Math.max(0, Math.min(s, chartWidth - width)), width, end, lines: label.split("\n").length });
     }
     const days = [...(NKD[r.id] || [])].filter(k => k >= from && k <= to);
     if (!days.length) continue;
@@ -698,24 +702,26 @@ function nkLayout(list, layout, from, to, dw, rh, wishGap) {
       : `⚠ 工程外 ${spanText(days)}`;
     const width = Math.min(chartWidth, Math.ceil((label.length * 12 + 16) * rh / 22));
     const left = Math.max(0, Math.min(x - 12, chartWidth - width));
-    rows[layout.at[r.id]].push({ id: r.id, x, label, left, width });
+    rows[layout.at[r.id]].push({ id: r.id, x, label, left, width, last: dayDiff(from, days[days.length - 1]) * dw });
   }
   let H = 0;
   rows.forEach((items, i) => {
     H += wishGap[i] || 0;
-    const ends = [], prev = [];
+    const ends = [], prev = [], lines = [];   // lines＝段ごとの、いちばん多い行数（メモは改行できる。2026-12-28 ユーザー）
     items.sort((a, b) => a.left - b.left).forEach(mark => {
       let j = ends.findIndex(end => end + 4 <= mark.left);
       if (j === -1) j = ends.length;
       ends[j] = mark.left + mark.width;
-      mark.top = H + j * rh + 1;
-      /* 横に流したとき、メモの札を右へ逃がせる所（線の終わり・同じ段の次の札の手前まで） */
-      if (mark.memo) mark.max = Math.max(mark.left, mark.end - mark.width);
-      if (prev[j]?.memo) prev[j].max = Math.max(prev[j].left, Math.min(prev[j].max, mark.left - 4 - prev[j].width));
+      mark.j = j; lines[j] = Math.max(lines[j] || 1, mark.lines || 1);
+      /* 横に流したとき、札を右へ逃がせる所（メモ＝線の終わりまで、工程外＝最後の工程外の日まで。どちらも同じ段の次の札の手前まで） */
+      mark.max = Math.max(mark.left, mark.memo ? mark.end - mark.width : mark.last);
+      if (prev[j]) prev[j].max = Math.max(prev[j].left, Math.min(prev[j].max, mark.left - 4 - prev[j].width));
       prev[j] = mark;
       (mark.memo ? memos : marks).set(mark.id, mark);
     });
-    H += ends.length * rh;
+    /* 段の高さ＝1行分＋増えた行（1行＝rh-7。app.css の .mmo と同じ）。札は段の下にそろえて、すぐ下の線を指す */
+    const lh = rh - 7, bottom = []; lines.forEach((n, j) => { H += rh + (n - 1) * lh; bottom[j] = H; });
+    items.forEach(mark => { mark.top = bottom[mark.j] - rh - ((mark.lines || 1) - 1) * lh + 1; });
     top.push(H);
     H += rh;
   });
@@ -1047,7 +1053,7 @@ function labelShift() {
     const v = x0 > o.L && x0 < o.L + o.W ? Math.min(x0 - o.L, Math.max(0, o.W - dw)) : 0;
     if ((o.v || 0) !== v) { o.v = v; o.l.style.left = v ? v + "px" : ""; }
   }
-  for (const m of $("chart").querySelectorAll(".mmo")) {   // いつも出すメモも、線の頭が隠れたら見える所へ
+  for (const m of $("chart").querySelectorAll(".mmo, .nkc")) {   // いつも出すメモ・工程外の吹き出しも、線の頭が隠れたら見える所へ
     const l = +m.dataset.l, v = Math.max(l, Math.min(x0, +m.dataset.max));
     if (parseFloat(m.style.left) !== v) { m.style.left = v + "px"; m.classList.toggle("sh", v > l); }
   }
@@ -1915,7 +1921,7 @@ $("rSite").addEventListener("change", () => {
 });
 /* 小窓の Enter は次の欄へ（閉じない） */
 ["dRes", "dSite"].forEach(id => $(id).addEventListener("keydown", e => {
-  if (e.key !== "Enter" || e.isComposing) return;
+  if (e.key !== "Enter" || e.isComposing || e.target.tagName === "TEXTAREA") return;   // メモの欄は改行
   e.preventDefault();
   const f = [...$(id).querySelectorAll("input:not([type=radio]):not([type=checkbox]),select")].filter(x => x.offsetParent);
   const i = f.indexOf(e.target); if (i >= 0 && i < f.length - 1) f[i + 1].focus(); else e.target.blur();

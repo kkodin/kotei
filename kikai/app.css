@@ -162,6 +162,7 @@ dialog .grid > label { color: #555; font-size: 13px; text-align: right; }
 dialog .btns { display: flex; gap: 8px; margin-top: 14px; }
 dialog .col { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 #rSite, #rMemo { width: 100%; }
+#rMemo { font: inherit; font-size: 14px; padding: 3px 5px; border: 1px solid #aab3bd; border-radius: 3px; box-sizing: border-box; resize: vertical; overscroll-behavior: contain; }
 #rInfo { margin-top: 10px; }
 #rWarn .w { margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: #fdecea; color: #8a1c14; font-size: 13px; }
 #rWarn .ok { margin-top: 6px; padding: 4px 8px; border-radius: 4px; background: #e8f5e9; color: #1b5e20; font-size: 13px; }
@@ -540,10 +541,11 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 .nkc::after, .nkc::before { content: ""; position: absolute; left: calc(var(--ax) - 6px); border: 6px solid transparent; }
 .nkc::before { top: 100%; border-top-color: #e0a800; }
 .nkc::after { top: calc(100% - 2px); border-top-color: #fff8db; }
+.nkc.sh::before, .nkc.sh::after { display: none; }   /* 横に流してずらしたときは、日を指す矢印を出さない */
 .nkc > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 @media print { .nkc { display: none !important; } }
 /* いつも出すメモ（2026-12-28）：線のすぐ上に空けた段に置く。印刷にも出す */
-.mmo { position: absolute; z-index: 4; box-sizing: border-box; white-space: nowrap; padding: 0 6px; height: calc(var(--rh) - 5px); line-height: calc(var(--rh) - 7px); border: 1px solid #8e0f43; border-radius: 4px;
+.mmo { position: absolute; z-index: 4; box-sizing: border-box; white-space: pre; padding: 0 6px; height: calc((var(--rh) - 7px) * var(--ln, 1) + 2px); line-height: calc(var(--rh) - 7px); border: 1px solid #8e0f43; border-radius: 4px;
   background: #d81b60; color: #fff; font-weight: 700; font-size: calc(11.5px * var(--fs, 1)); box-shadow: 0 2px 5px rgba(0,0,0,.3); cursor: pointer; user-select: none; }
 .mmo::before { content: ""; position: absolute; top: 100%; left: calc(var(--ax) - 5px); border: 5px solid transparent; border-top-color: #8e0f43; }
 .mmo.sh::before { left: 6px; }
@@ -554,7 +556,7 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 .mmo { animation: mmoBlink 1.4s infinite; }
 .mmo:hover, .mmo.dim { animation: none; }
 #tip.memo { white-space: normal; box-sizing: border-box; width: max-content; max-width: min(640px, calc(100vw - 16px)); padding: 12px 18px; background: #fff; color: #b0003a; border: 4px solid #d81b60; border-radius: 10px; box-shadow: 0 8px 26px rgba(0,0,0,.4); overflow-wrap: anywhere; }
-#tip.memo b { display: block; font-size: 28px; line-height: 1.4; }
+#tip.memo b { display: block; white-space: pre-wrap; font-size: 28px; line-height: 1.4; }
 #tip.memo small { display: block; margin-top: 6px; font-size: 14px; line-height: 1.5; color: #444; }
 @media print { .mmo { animation: none; } #tip { display: none !important; } }
 label.ck.off { opacity: .5; }
