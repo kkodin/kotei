@@ -542,3 +542,11 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 .nkc::after { top: calc(100% - 2px); border-top-color: #fff8db; }
 .nkc > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 @media print { .nkc { display: none !important; } }
+/* いつも出すメモ（2026-12-28）：線のすぐ上に空けた段に置く。印刷にも出す */
+.mmo { position: absolute; z-index: 4; box-sizing: border-box; white-space: nowrap; padding: 0 6px; height: calc(var(--rh) - 5px); line-height: calc(var(--rh) - 7px); border: 1px solid #8e0f43; border-radius: 4px;
+  background: #d81b60; color: #fff; font-weight: 700; font-size: calc(11.5px * var(--fs, 1)); box-shadow: 0 2px 5px rgba(0,0,0,.3); cursor: pointer; user-select: none; }
+.mmo::before { content: ""; position: absolute; top: 100%; left: calc(var(--ax) - 5px); border: 5px solid transparent; border-top-color: #8e0f43; }
+.mmo.sh::before { left: 6px; }
+.mmo > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.mmo.dim { opacity: .22; }
+label.ck.off { opacity: .5; }

@@ -66,7 +66,7 @@ const yen = v => v == null ? "" : Math.round(v).toLocaleString("ja-JP");
    機械：{ id, 名前, 規格, 分類, 単価昼, 単価夜, メモ, 使わない, 台数(在庫。無ければ1), 単価品(単価表の品の key。無ければ自動) }
      分類・単価は単価表の品に対応していればそちらを使う（下の「単価表」）
    現場：{ 名前, 種類(現場／置場／整備), 色, コード, 完了, 元請・地域・工期自・工期至 など }  … 名前＝全体工程表の「社内工事名」（略称）でそろえる
-   予約：{ id, 機械, 区分(昼／夜), 現場(名前), 積置き({ 現場, 請求 }。行き先が積置きのとき), 開始, 終了, 土, 日, 祝(日祝＝前の形), 休み:[日], 出勤:[日], 状態(確定／仮), メモ, 更新, 交渉, 台数, 料金 }
+   予約：{ id, 機械, 区分(昼／夜), 現場(名前), 積置き({ 現場, 請求 }。行き先が積置きのとき), 開始, 終了, 土, 日, 祝(日祝＝前の形), 休み:[日], 出勤:[日], 状態(確定／仮), メモ, メモ表示(true＝メモを稼働表にいつも出す), 更新, 交渉, 台数, 料金 }
      単価品：備考で単価が分かれるとき選んだ単価表の行の key（無ければ機械の品）。台数：その予約で使う台数（無ければ1）。料金：{ 方式(日／月／現場／基／m／枚／式), 数量, 金額(一式) }。無ければ単価表どおり
      交渉：予算の無い現場で、機材センター長と決めた特別単価（2026-10-27）。無ければ null
        { 結果(決まった／交渉中), 単価(円／日), 日, 相手, 方法(対面／電話／メール／その他), メモ, 記録(入れた時刻と人) } */
@@ -667,11 +667,29 @@ function laneRows(list) {
   return { n: Math.max(1, rows.length), at };
 }
 
-/* 予約の各段の上に警告専用の場所を確保する。横に重なる警告は別の段へ置く。 */
+/* メモを稼働表にいつも出す（2026-12-28 ユーザー：予約の小窓の「稼働表に常に表示する」）。線のすぐ上に空けた段に、濃い桃色の札で出す。押すと予約の小窓 */
+const memoOn = r => !!(r.メモ表示 && r.メモ);
+let memoCx = null;
+function memoWidth(t) {   // 札の幅（字の幅＋余白）
+  memoCx = memoCx || document.createElement("canvas").getContext("2d");
+  memoCx.font = `700 ${11.5 * (FONTS[S.font]?.k || 1)}px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(memoCx.measureText(t).width) + 18;
+}
+function memoHtml(r, mark) {
+  if (!mark) return "";
+  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"
+    title="${esc(r.メモ + "\n" + r.現場 + "　" + mLabel(machine(r.機械)) + "（" + r.区分 + "）\n押すと予約を直す小窓が開きます")}"><span>${esc(mark.label)}</span></div>`;
+}
+/* 予約の各段の上に、警告（工程外）と いつも出すメモ の専用の場所を確保する。横に重なるものは別の段へ置く。 */
 function nkLayout(list, layout, from, to, dw, rh, wishGap) {
   const rows = Array.from({ length: layout.n }, () => []);
-  const marks = new Map(), top = [], chartWidth = (dayDiff(from, to) + 1) * dw;
+  const marks = new Map(), memos = new Map(), top = [], chartWidth = (dayDiff(from, to) + 1) * dw;
   for (const r of list) {
+    if (memoOn(r)) {
+      const s = Math.max(0, dayDiff(from, r.開始)) * dw, end = Math.min(chartWidth, (dayDiff(from, r.終了) + 1) * dw);
+      const label = "メモ：" + r.メモ, width = Math.min(chartWidth, memoWidth(label));
+      rows[layout.at[r.id]].push({ id: r.id, memo: true, x: s + dw / 2, label, left: Math.max(0, Math.min(s, chartWidth - width)), width, end });
+    }
     const days = [...(NKD[r.id] || [])].filter(k => k >= from && k <= to);
     if (!days.length) continue;
     const x = (dayDiff(from, days[0]) + .5) * dw;
@@ -686,19 +704,23 @@ function nkLayout(list, layout, from, to, dw, rh, wishGap) {
   let H = 0;
   rows.forEach((items, i) => {
     H += wishGap[i] || 0;
-    const ends = [];
+    const ends = [], prev = [];
     items.sort((a, b) => a.left - b.left).forEach(mark => {
       let j = ends.findIndex(end => end + 4 <= mark.left);
       if (j === -1) j = ends.length;
       ends[j] = mark.left + mark.width;
       mark.top = H + j * rh + 1;
-      marks.set(mark.id, mark);
+      /* 横に流したとき、メモの札を右へ逃がせる所（線の終わり・同じ段の次の札の手前まで） */
+      if (mark.memo) mark.max = Math.max(mark.left, mark.end - mark.width);
+      if (prev[j]?.memo) prev[j].max = Math.max(prev[j].left, Math.min(prev[j].max, mark.left - 4 - prev[j].width));
+      prev[j] = mark;
+      (mark.memo ? memos : marks).set(mark.id, mark);
     });
     H += ends.length * rh;
     top.push(H);
     H += rh;
   });
-  return { top, marks, H };
+  return { top, marks, memos, H };
 }
 
 /* 行＝現場（2026-11-30 ユーザー：機械が行で現場の棒 ⇔ 現場が行で、その現場で使う機械名が棒。上の帯の「行」で切り替え）
@@ -752,7 +774,7 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
       for (let k = (r.開始 > o.開始 ? r.開始 : o.開始), e = (r.終了 < o.終了 ? r.終了 : o.終了); k <= e; k = dayAdd(k, 1)) if (works(r, k) && works(o, k)) { dnSet.add(r.id); break; } } }));
     list.forEach(r => {
       const mark = K.marks.get(r.id);
-      h.push(barHtml(r, from, N, dw, lnTop[L.at[r.id]], bad.has(r.id), true, dnSet.has(r.id)), nkCallout(r, mark));
+      h.push(barHtml(r, from, N, dw, lnTop[L.at[r.id]], bad.has(r.id), true, dnSet.has(r.id)), nkCallout(r, mark), memoHtml(r, K.memos.get(r.id)));
     });
     cmtsOf(null, null, n, from, N).forEach(c => { const r = cmtRes(c, list); if (r) h.push(cmtHtml(c, from, dw, lnTop[L.at[r.id]] + 2)); });
     /* 点線の帯はその機械の棒の段、印はそのすぐ上（空けた所） */
@@ -898,7 +920,7 @@ function renderChart() {
       <div class="lks">${lanes.map(l => `<div class="lk${l.k === "夜" ? " n" : " d"}" style="height:${l.H}px;padding-top:${l.off}px" title="${l.k === "夜" ? "夜の行" : "昼の行"}"><i>${l.k === "夜" ? "☾" : "☀"}</i>${l.k}</div>`).join("")}</div>
     </div><div class="lanes">`);
     lanes.forEach(l => {
-      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off || l.marks.size ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.H}px">`);
+      h.push(`<div class="cells${l.k === "夜" ? " n" : ""}${l.off || l.marks.size || l.memos.size ? " hw" : ""}" data-m="${m.id}" data-k="${l.k}" style="width:${N * dw}px;height:${l.H}px">`);
       if (l.k === "昼" && S.idle) {
         /* 遊んでいる平日（続いた日はまとめて1つ） */
         const set = new Set(idle);
@@ -911,7 +933,7 @@ function renderChart() {
       }
       l.list.forEach(r => {
         const mark = l.marks.get(r.id);
-        h.push(barHtml(r, from, N, dw, l.top[l.at[r.id]], bad.has(r.id)), nkCallout(r, mark));
+        h.push(barHtml(r, from, N, dw, l.top[l.at[r.id]], bad.has(r.id)), nkCallout(r, mark), memoHtml(r, l.memos.get(r.id)));
       });
       cmtsOf(m.id, l.k, null, from, N).forEach(c => { const r = cmtRes(c, l.list); h.push(cmtHtml(c, from, dw, l.top[r ? l.at[r.id] : 0] + 2)); });
       l.ws.forEach(w => h.push(wishHtml(w, from, N, dw, l.off, { lv: l.lv[w.id] })));
@@ -1026,6 +1048,10 @@ function labelShift() {
     const v = x0 > o.L && x0 < o.L + o.W ? Math.min(x0 - o.L, Math.max(0, o.W - dw)) : 0;
     if ((o.v || 0) !== v) { o.v = v; o.l.style.left = v ? v + "px" : ""; }
   }
+  for (const m of $("chart").querySelectorAll(".mmo")) {   // いつも出すメモも、線の頭が隠れたら見える所へ
+    const l = +m.dataset.l, v = Math.max(l, Math.min(x0, +m.dataset.max));
+    if (parseFloat(m.style.left) !== v) { m.style.left = v + "px"; m.classList.toggle("sh", v > l); }
+  }
 }
 $("wrap").addEventListener("scroll", labelShift, { passive: true });
 const ngText = x => x ? (x.結果 === "決まった" && x.単価 != null ? `特別単価 ${yen(x.単価)}円／日` : "特別単価 交渉中") +
@@ -1058,7 +1084,7 @@ function dayIndexAt(cells, x) {   // 拡大・縮小していても合うよう�
 
 $("chart").addEventListener("pointerdown", e => {
   hideCtx();
-  if (e.target.closest(".wpin, .cmt, .nkc")) return;   // 吹き出し・コメントの印は下の click で開く
+  if (e.target.closest(".wpin, .cmt, .nkc, .mmo")) return;   // 吹き出し・コメントの印は下の click で開く
   const cells = e.target.closest(".cells");
   if (!cells || e.button !== 0) return;
   const barEl = e.target.closest(".bar");
@@ -1164,7 +1190,7 @@ $("chart").addEventListener("touchstart", e => {
   lastTouch = Date.now();
   if (e.touches.length !== 1) { touchCancel(); return; }
   const t = e.touches[0], cells = e.target.closest?.(".cells");
-  if (!cells || e.target.closest?.(".wpin, .cmt, .nkc")) { T = null; return; }
+  if (!cells || e.target.closest?.(".wpin, .cmt, .nkc, .mmo")) { T = null; return; }
   hideCtx(); hideTip();
   const b = barOf(e.target), x = t.clientX, y = t.clientY;
   T = { x0: x, y0: y, x, y, cells, b, d0: dayIndexAt(cells, x), mode: null };
@@ -1235,7 +1261,7 @@ $("chart").addEventListener("touchcancel", touchCancel);
 $("chart").addEventListener("dblclick", e => {
   if ($("dRes").open || Date.now() - lastTouch < 800) return;   // 指のダブルタップは上の touch で済んでいる
   const t = document.elementFromPoint(e.clientX, e.clientY);   // 押している間は #chart に捕まえているので、下の要素を取り直す
-  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin, .cmt, .nkc")) return;
+  const cells = t?.closest(".cells"); if (!cells || t.closest(".wpin, .cmt, .nkc, .mmo")) return;
   const barEl = t.closest(".bar"), r = barEl && D.予約.find(x => x.id === barEl.dataset.id);
   if (r) { openRes(r); return; }
   const k = rangeDays()[dayIndexAt(cells, e.clientX)];
@@ -1280,11 +1306,12 @@ const hideTip = () => { $("tip").hidden = true; };
 /* 右クリックのメニュー */
 $("chart").addEventListener("contextmenu", e => {
   if (Date.now() - lastTouch < 800) { e.preventDefault(); return; }   // 指の長押し（Android）は上の touch の処理
-  if (e.target.closest(".wpin, .cmt, .nkc")) { e.preventDefault(); return; }
+  if (e.target.closest(".wpin, .cmt, .nkc, .mmo")) { e.preventDefault(); return; }
   chartMenu(e);
 });
 $("chart").addEventListener("click", e => { const p = e.target.closest(".wpin"); if (p) { e.stopPropagation(); openWish(p.dataset.w, p); return; }
   const c = e.target.closest(".cmt"); if (c) { e.stopPropagation(); openCmt(c.dataset.c, c); return; }
+  const mm = e.target.closest(".mmo"); if (mm) { e.stopPropagation(); const r = D.予約.find(x => x.id === mm.dataset.memo); if (r) openRes(r); return; }
   if (e.target.closest(".nkc")) { e.stopPropagation(); openNk(); } });
 /* 指：選んである線をもう1回タップしたときも、このメニュー（2026-10-28 ユーザー） */
 function chartMenu(e) {
@@ -1735,7 +1762,7 @@ function openRes(r, init = {}, ng = false) {
   $("rSite").value = svc ? "整備" : v.現場 || ""; $("rSvc").value = svc && v.現場 !== "整備" ? v.現場 : "";
   $("rTkS").value = v.積置き?.現場 || ""; document.querySelector(`input[name=rTkB][value="${v.積置き?.請求 ? "する" : "しない"}"]`).checked = true;
   $("rFrom").value = v.開始; $("rTo").value = v.終了;
-  $("rSat").checked = !!v.土; $("rSun").checked = useSun(v); $("rHol").checked = useHol(v); $("rMemo").value = v.メモ || "";
+  $("rSat").checked = !!v.土; $("rSun").checked = useSun(v); $("rHol").checked = useHol(v); $("rMemo").value = v.メモ || ""; $("rMemoOn").checked = !!v.メモ表示; memoCk();
   $("rDel").hidden = !r;
   $("dRes")._rest = { 休み: v.休み.slice(), 出勤: v.出勤.slice(), 未使用: v.未使用.slice() };
   CAL.mode = r && r.開始 <= todayKey() ? CAL.mode : "plan";
@@ -1751,6 +1778,9 @@ function ngValue() {
   return { 結果: document.querySelector("input[name=rNgR]:checked").value, 単価: num($("rNgP").value), 日: $("rNgD").value,
     相手: $("rNgW").value.trim(), 方法: $("rNgH").value, メモ: $("rNgM").value.trim() };
 }
+/* メモが空のあいだは「稼働表に常に表示する」を押せない */
+function memoCk() { const no = !$("rMemo").value.trim(); $("rMemoOn").disabled = no; $("rMemoOn").closest("label").classList.toggle("off", no); }
+$("rMemo").addEventListener("input", memoCk);
 /* 料金の決め方：空＝単価表どおり。数量を空にすると、月極は期間の月数・ほかは1 */
 function payValue() {
   const meth = $("rPm").value, q = num($("rPq").value), a = num($("rPa").value);
@@ -1780,6 +1810,7 @@ function resValue() {
   /* 単価表の行（備考）：機械の品と違う行を選んだときだけ持つ */
   const vs = variantsOf(machine(v.機械)), pi = $("dRes")._pi;
   if (pi && vs.some(i => i.key === pi) && pi !== itemKey(machine(v.機械))) v.単価品 = pi;
+  if (v.メモ && $("rMemoOn").checked) v.メモ表示 = true;
   if (isTsumi(v.現場)) v.積置き = { 現場: $("rTkS").value.trim(), 請求: document.querySelector("input[name=rTkB]:checked").value === "する" };
   if (v.開始 && v.終了 && v.開始 > v.終了) [v.開始, v.終了] = [v.終了, v.開始];
   trimDays(v);
@@ -1853,7 +1884,7 @@ function saveRes(v, site) {
   const nid = newId("r");
   commit(d => {
     if (site) addSite(d, site); else ensureSite(d, v.現場, kind);
-    if (editing) { const x = d.予約.find(y => y.id === editing); Object.assign(x, v, { id: editing }); if (!v.単価品) delete x.単価品; if (!v.積置き) delete x.積置き; stamp(x); S.sel = x.id; }
+    if (editing) { const x = d.予約.find(y => y.id === editing); Object.assign(x, v, { id: editing }); if (!v.単価品) delete x.単価品; if (!v.積置き) delete x.積置き; if (!v.メモ表示) delete x.メモ表示; stamp(x); S.sel = x.id; }
     else { v.id = nid; stamp(v); d.予約.push(v); S.sel = v.id; }
   });
 }
