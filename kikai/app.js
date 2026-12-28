@@ -294,6 +294,7 @@ const isReal = name => siteOf(name).種類 === "現場";
 const isSvc = name => name === "整備" || siteOf(name).種類 === "整備";
 /* 積置き（2026-10-31 ユーザー）：行き先「積置き」の予約は どこの現場か と 積置き中に請求するか を持つ（予約.積置き＝{ 現場, 請求 }）。
    請求するなら、その現場の予約と同じに稼働・金額へ数える（集計の現場ごとはその現場の下に「積置き」として出す） */
+const tsumiAt = r => r.積置き?.現場 && r.積置き.現場 !== r.現場 ? r.積置き.現場 : "";   // どこの現場の積置きか
 const isTsumi = name => /積置/.test(name || "");
 const billTo = r => isReal(r.現場) ? r.現場 : r.積置き?.請求 && r.積置き.現場 && isReal(r.積置き.現場) ? r.積置き.現場 : null;
 const isBill = r => !!billTo(r);
@@ -679,9 +680,9 @@ function memoWidth(t) {   // 札の幅（字の幅＋余白）
   memoCx.font = `700 ${11.5 * (FONTS[S.font]?.k || 1)}px ${getComputedStyle(document.body).fontFamily}`;
   return Math.ceil(Math.max(...t.split("\n").map(x => memoCx.measureText(x).width))) + 18;   // 改行があれば、いちばん長い行
 }
-function memoHtml(r, mark) {
+function memoHtml(r, mark, tsu = false) {
   if (!mark) return "";
-  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ln:${mark.lines};--ax:${mark.x - mark.left}px"><span>${esc(mark.label)}</span></div>`;
+  return `<div class="mmo${S.focus && (tsu ? tsumiAt(r) : r.現場) !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ln:${mark.lines};--ax:${mark.x - mark.left}px"><span>${esc(mark.label)}</span></div>`;
 }
 /* 予約の各段の上に、警告（工程外）と いつも出すメモ の専用の場所を確保する。横に重なるものは別の段へ置く。 */
 function nkLayout(list, layout, from, to, dw, rh, wishGap) {
@@ -735,7 +736,8 @@ function nkLayout(list, layout, from, to, dw, rh, wishGap) {
 const SITE_KINDS = ["現場", "置場", "整備"];
 function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
   const mset = new Set(ms.map(m => m.id)), by = {};
-  inRange.filter(r => mset.has(r.機械)).forEach(r => (by[r.現場] ||= []).push(r));
+  /* 積置き（2026-12-28 ユーザー：どこの現場の積置きか を書いたら、その現場の行にも出す）。同じ予約を 積置き の行と その現場の行 の両方に出す（予約は1つ） */
+  inRange.filter(r => mset.has(r.機械)).forEach(r => { (by[r.現場] ||= []).push(r); const t = tsumiAt(r); if (t) (by[t] ||= []).push(r); });
   const kindOf = n => SITE_KINDS.includes(siteOf(n).種類) ? siteOf(n).種類 : "現場";
   const code = n => siteOf(n).コード || "999999";
   const names = Object.keys(by).sort((a, b) => SITE_KINDS.indexOf(kindOf(a)) - SITE_KINDS.indexOf(kindOf(b)) || (code(a) < code(b) ? -1 : code(a) > code(b) ? 1 : a.localeCompare(b, "ja")));
@@ -758,7 +760,7 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
       last = kd;
     }
     if (shut) return;
-    const list = by[n], st = siteOf(n), L = laneRows(list), nM = new Set(list.map(r => r.機械)).size;
+    const list = by[n], st = siteOf(n), L = laneRows(list), use = list.filter(r => r.現場 === n), nM = new Set(use.map(r => r.機械)).size, nT = new Set(list.filter(r => r.現場 !== n).map(r => r.機械)).size;   // nT＝積置きの機械
     /* 使いたいの印は、申し入れのあった機械の棒のすぐ上に出す（2026-11-30 ユーザー）。その棒の段の上だけ、印の段の分を空ける */
     const ws = wishBy[n] || [], wRes = w => list.find(x => x.機械 === w.機械 && x.区分 === w.区分 && overlap(x, w)) || list.find(x => x.機械 === w.機械 && x.区分 === w.区分);
     const byLn = {}, lv = {}, gap = {};
@@ -768,8 +770,8 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
     const lnTop = K.top, addTop = K.H, H = addTop + rh;   // いちばん下の空き行
     const sub = [st.コード, st.元請].filter(Boolean).join("　");
     h.push(`<div class="mach site" data-site="${esc(n)}"><div class="mh">
-      <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台")}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span>${st.既定区分 ? `<span class="sp2 dk${st.既定区分 === "夜" ? " n" : ""}" title="予約を入れるとき最初に押されている昼・夜（右クリックで変えられます）">既定 ${st.既定区分 === "夜" ? "☾夜" : "☀昼"}</span>` : ""}</div>
-      <div class="lks"><div class="lk" style="height:${H}px" title="この期間に使う機械の数">${nM}台</div></div>
+      <div class="mname" title="${esc(n + (sub ? "\n" + sub : "") + "\nこの期間の機械 " + nM + "台" + (nT ? "　積置き " + nT + "台" : ""))}"><b><i class="sw" style="background:${st.色 || "#8a96a3"}"></i>${esc(n)}</b><span class="sp2">${esc(sub)}</span>${st.既定区分 ? `<span class="sp2 dk${st.既定区分 === "夜" ? " n" : ""}" title="予約を入れるとき最初に押されている昼・夜（右クリックで変えられます）">既定 ${st.既定区分 === "夜" ? "☾夜" : "☀昼"}</span>` : ""}</div>
+      <div class="lks"><div class="lk" style="height:${H}px" title="この期間に使う機械の数${nT ? "（積＝積置きの数）" : ""}">${nM || !nT ? `<span>${nM}台</span>` : ""}${nT ? `<span>積${nT}</span>` : ""}</div></div>
     </div><div class="lanes"><div class="cells scells" data-site="${esc(n)}" data-row-tops="${[...lnTop, addTop].join(",")}" style="width:${N * dw}px;height:${H}px">` +
       /* いちばん下に空き行を1つ（2026-11-30 ユーザー：機械の入っている日には線を引けない → 下の空き行をなぞって機械を足す。足すと、またその下に空き行） */
       `<div class="addrow" style="top:${addTop}px;height:${rh}px"><span>＋ なぞる・ダブルクリックで機械を追加</span></div>`);
@@ -779,7 +781,7 @@ function siteRows(h, N, from, dw, rh, ms, inRange, bad) {
       for (let k = (r.開始 > o.開始 ? r.開始 : o.開始), e = (r.終了 < o.終了 ? r.終了 : o.終了); k <= e; k = dayAdd(k, 1)) if (works(r, k) && works(o, k)) { dnSet.add(r.id); break; } } }));
     list.forEach(r => {
       const mark = K.marks.get(r.id);
-      h.push(barHtml(r, from, N, dw, lnTop[L.at[r.id]], bad.has(r.id), true, dnSet.has(r.id)), nkCallout(r, mark), memoHtml(r, K.memos.get(r.id)));
+      h.push(barHtml(r, from, N, dw, lnTop[L.at[r.id]], bad.has(r.id), true, dnSet.has(r.id), r.現場 !== n), nkCallout(r, mark), memoHtml(r, K.memos.get(r.id), r.現場 !== n));
     });
     cmtsOf(null, null, n, from, N).forEach(c => { const r = cmtRes(c, list); if (r) h.push(cmtHtml(c, from, dw, lnTop[L.at[r.id]] + 2)); });
     /* 点線の帯はその機械の棒の段、印はそのすぐ上（空けた所） */
@@ -799,7 +801,7 @@ function drawFlow() {
   const ch = $("chart"); ch.querySelector("svg.flow")?.remove();
   if (S.rows !== "site" || !S.mid) return;
   const base = ch.getBoundingClientRect(), W = ch.scrollWidth, H = ch.scrollHeight, days = rangeDays(), dw = DW();
-  const bars = [...ch.querySelectorAll(".scells .bar")].map(b => ({ b, r: D.予約.find(x => x.id === b.dataset.id) })).filter(o => o.r && o.r.機械 === S.mid);
+  const bars = [...ch.querySelectorAll(".scells .bar:not(.tsu)")].map(b => ({ b, r: D.予約.find(x => x.id === b.dataset.id) })).filter(o => o.r && o.r.機械 === S.mid);
   /* 昼・夜の枠ごとに、その機械がいる棒（無ければ飛ばす） */
   const slots = [];
   days.forEach((k, i) => ["昼", "夜"].forEach(kb => {
@@ -958,9 +960,10 @@ function renderChart() {
 }
 
 const DAY_C = "#ef7d1a", NIGHT_C = "#2b3f86";
-function barHtml(r, from, N, dw, top, conf, bySite = false, dn = false) {   // dn＝同じ現場で同じ機械を昼も夜も使う（行＝現場）
+function barHtml(r, from, N, dw, top, conf, bySite = false, dn = false, tsu = false) {   // tsu＝積置きの予約を、その現場の行に出したもの（白地に昼夜の色の枠・「積置き」の札）
+    // dn＝同じ現場で同じ機械を昼も夜も使う（行＝現場）
   const s = Math.max(0, dayDiff(from, r.開始)), e = Math.min(N - 1, dayDiff(from, r.終了));
-  const st = siteOf(r.現場), color = bySite ? (r.区分 === "夜" ? NIGHT_C : DAY_C) : st.色 || "#8a96a3";   // 行＝機械は現場の色、行＝現場は 昼＝オレンジ・夜＝紺（2026-11-30 ユーザー）
+  const st = siteOf(r.現場), edge = r.区分 === "夜" ? NIGHT_C : DAY_C, color = tsu ? "#ffffff" : bySite ? (r.区分 === "夜" ? NIGHT_C : DAY_C) : st.色 || "#8a96a3";   // 行＝機械は現場の色、行＝現場は 昼＝オレンジ・夜＝紺（2026-11-30 ユーザー）
   const gaps = [], g = [];
   for (let i = s; i <= e; i++) {
     const k = dayAdd(from, i);
@@ -981,10 +984,11 @@ function barHtml(r, from, N, dw, top, conf, bySite = false, dn = false) {   // d
   if (r.状態 === "仮") cls.push("kari");
   if (conf) cls.push("conf");
   if (S.sel === r.id) cls.push("sel");
-  if (S.focus && r.現場 !== S.focus) cls.push("dim");
+  if (tsu) cls.push("tsu");
+  if (S.focus && (tsu ? tsumiAt(r) : r.現場) !== S.focus) cls.push("dim");
   const what = bySite ? (r.区分 === "夜" ? "☾" : "") + esc(mLabel(machine(r.機械))) : esc(r.現場);   // 行＝現場のときは棒に機械名（夜は ☾）
-  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${top + 2}px;background-color:${color};--c:${color}">` +
-    g.join("") + `<span class="lbl">${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
+  return `<div class="${cls.join(" ")}" data-id="${r.id}" style="left:${s * dw}px;width:${(e - s + 1) * dw}px;top:${top + 2}px;background-color:${color};--c:${tsu ? edge : color}">` +
+    g.join("") + `<span class="lbl">${tsu ? `<b class="tk ts">積置き${r.積置き.請求 ? "・請求" : ""}</b>` : ""}${conf ? `<b class="tk dup">重複</b>` : ""}${dn ? `<b class="tk dn">昼夜</b>` : ""}${(r.台数 || 1) > 1 ? `<b class="tk n">${r.台数}台</b>` : ""}${r.交渉 ? `<b class="tk${special(r) ? "" : " ing"}">${special(r) ? "特" : "交渉中"}</b>` : ""}${what}${r.積置き?.現場 && !tsu ? `（${esc(r.積置き.現場)}${r.積置き.請求 ? "・請求" : ""}）` : ""}</span><i class="eg l"></i><i class="eg r"></i></div>`;
 }
 /* 線の字（2026-10-28 ユーザー）
    ①線の開始日が画面の左（機械名の列の下）に隠れているときは、字を見えている所まで右へ逃がす（スクロールのたびに labelShift）。
