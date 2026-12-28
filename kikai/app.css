@@ -517,7 +517,7 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 #nkBox td { padding: 4px 6px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
 #nkBox .w { color: #b26a00; }
 /* コメント（2026-11-30）：線のその日の右上の 📝 の印・吹き出し・一覧 */
-.cmt { position: absolute; z-index: 6; width: 17px; height: 17px; border-radius: 50%; background: #fff; border: 1.5px solid #e0a800; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+.cmt { position: absolute; z-index: 4; width: 17px; height: 17px; border-radius: 50%; background: #fff; border: 1.5px solid #e0a800; box-shadow: 0 1px 3px rgba(0,0,0,.3);
   font-size: 10px; line-height: 15px; text-align: center; cursor: pointer; user-select: none; }
 .cmt s { position: absolute; right: -6px; top: -6px; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; background: #d50000; color: #fff; font-size: 8.5px; line-height: 11px; text-decoration: none; }
 .cmt.done { opacity: .5; border-color: #3f9a45; color: #3f9a45; font-weight: 700; }
@@ -535,7 +535,7 @@ dialog#dRes { width: min(780px, calc(100vw - 20px)); max-width: min(780px, calc(
 /* 工程外の日（黄色の斜線と枠） */
 .bar .nkd { position: absolute; top: 0; bottom: 0; pointer-events: none; background: repeating-linear-gradient(45deg, rgba(255,213,79,.95) 0 3px, rgba(255,255,255,.35) 3px 6px); box-shadow: inset 0 0 0 2px #e0a800; }
 /* 工程外の吹き出し（予約の上に確保した段に置く） */
-.nkc { position: absolute; z-index: 7; white-space: nowrap; padding: 0 6px; height: calc(var(--rh) - 6px); line-height: calc(var(--rh) - 8px); border: 1.5px solid #e0a800; border-radius: 5px;
+.nkc { position: absolute; z-index: 4; white-space: nowrap; padding: 0 6px; height: calc(var(--rh) - 6px); line-height: calc(var(--rh) - 8px); border: 1.5px solid #e0a800; border-radius: 5px;
   background: #fff8db; color: #8a5a00; font-weight: 700; font-size: calc(10.5px * var(--fs, 1)); box-shadow: 0 2px 5px rgba(0,0,0,.25); cursor: pointer; }
 .nkc::after, .nkc::before { content: ""; position: absolute; left: calc(var(--ax) - 6px); border: 6px solid transparent; }
 .nkc::before { top: 100%; border-top-color: #e0a800; }
