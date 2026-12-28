@@ -677,8 +677,7 @@ function memoWidth(t) {   // 札の幅（字の幅＋余白）
 }
 function memoHtml(r, mark) {
   if (!mark) return "";
-  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"
-    title="${esc(r.メモ + "\n" + r.現場 + "　" + mLabel(machine(r.機械)) + "（" + r.区分 + "）\n押すと予約を直す小窓が開きます")}"><span>${esc(mark.label)}</span></div>`;
+  return `<div class="mmo${S.focus && r.現場 !== S.focus ? " dim" : ""}" data-memo="${r.id}" data-l="${mark.left}" data-max="${mark.max}" style="left:${mark.left}px;top:${mark.top}px;width:${mark.width}px;--ax:${mark.x - mark.left}px"><span>${esc(mark.label)}</span></div>`;
 }
 /* 予約の各段の上に、警告（工程外）と いつも出すメモ の専用の場所を確保する。横に重なるものは別の段へ置く。 */
 function nkLayout(list, layout, from, to, dw, rh, wishGap) {
@@ -1293,8 +1292,17 @@ function quickAdd(m, k, a, b) {
 
 /* マウスを載せると中身 */
 function tipMove(e) {
-  const b = e.target.closest?.(".bar");
+  const b = e.target.closest?.(".bar"), mm = e.target.closest?.(".mmo");
   const t = $("tip");
+  t.classList.toggle("memo", !!mm);
+  if (mm) {   // いつも出すメモ：大きな字で全部出す（2026-12-28 ユーザー）
+    const r = D.予約.find(x => x.id === mm.dataset.memo); if (!r) return;
+    t.innerHTML = `<b>${esc(r.メモ)}</b><small>${esc(`${r.現場}　${mLabel(machine(r.機械))}（${r.区分}）　${md(r.開始)}〜${md(r.終了)}`)}<br>押すと予約を直す小窓が開きます</small>`; t.hidden = false;
+    const q = mm.getBoundingClientRect(), H = t.offsetHeight;
+    t.style.left = Math.max(8, Math.min(e.clientX - 20, innerWidth - t.offsetWidth - 8)) + "px";
+    t.style.top = (q.bottom + 8 + H <= innerHeight ? q.bottom + 8 : Math.max(8, q.top - H - 8)) + "px";
+    return;
+  }
   if (!b) { hideTip(); return; }
   const r = D.予約.find(x => x.id === b.dataset.id); if (!r) return;
   t.textContent = barTip(r); t.hidden = false;
