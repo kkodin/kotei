@@ -488,7 +488,7 @@ function linkPaint(force) {
   if (!s || !signedIn() || k < LINK_FROM) return;
   const key = s.id + "|" + k, fresh = key !== LK.key;
   LK.timer = setTimeout(async () => {
-    if (site() !== s || UI.day !== k || RO || !canEdit() || busyEditing() || LK.busy) return;
+    if (loadHold() || site() !== s || UI.day !== k || RO || !canEdit() || busyEditing() || LK.busy) return;
     // 2026-11-21 ユーザー：工事日報から開くと自分が記入者の空の日報になる。記入者ごとの日報を読み終わる前に入れると、
     // まだ読んでいない日を「新しい日（記入者＝自分）」として作ってしまうので、読み終わるまで待つ（読み終わると描き直しでもう一度ここへ来る）
     // 読み直しは何度も走る（readOk はそのたびに false に戻る）ので、一度読み終わったかで見る（2026-11-21：読み直しと重なって入らなかった）

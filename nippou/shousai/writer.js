@@ -19,20 +19,21 @@ const wUrl = name => `${GRAPH}/drives/${CFG.kotei.driveId}/items/${CFG.kotei.ite
 const wStore = {
   async list() {
     if (DEMO) return Object.entries(wDemo()).filter(([n]) => n.startsWith("日報/")).map(([n, x]) => ({ name: n.slice(3), eTag: x.eTag }));
-    const out = []; let url = wUrl() + ":/children?$top=999&$select=name,eTag,file";
+    const out = []; let url = wUrl() + ":/children?$top=999";   // $select を付けない：中身のアドレスも一緒にもらう
     while (url) {
       const res = await fetch(url, { headers: { Authorization: "Bearer " + await token() } });
       if (res.status === 404) return out; if (!res.ok) throw httpErr(res, "日報の一覧");
-      const j = await res.json(); j.value.forEach(x => { if (x.file) out.push({ name: x.name, eTag: x.eTag }); }); url = j["@odata.nextLink"] || null;
+      const j = await res.json(); j.value.forEach(x => { if (x.file) out.push({ name: x.name, eTag: x.eTag, url: x["@microsoft.graph.downloadUrl"] }); }); url = j["@odata.nextLink"] || null;
     }
     return out;
   },
-  async get(name) {
+  async get(name, it) {
+    if (it && it.url) { const x = await getByUrl(it); if (x) return x; }
     if (DEMO) { const x = wDemo()["日報/" + name]; return x ? { data: JSON.parse(JSON.stringify(x.data)), eTag: x.eTag } : null; }
     const res = await fetch(wUrl(name), { headers: { Authorization: "Bearer " + await token() } });
     if (res.status === 404) return null; if (!res.ok) throw httpErr(res, name);
     const m = await res.json(), b = await fetch(m["@microsoft.graph.downloadUrl"], { cache: "no-store" });
-    return { data: await b.json(), eTag: m.eTag };
+    if (!b.ok) throw httpErr(b, name); return { data: await b.json(), eTag: m.eTag };
   },
   async put(name, data, eTag) {
     if (DEMO) { const a = wDemo(), cur = a["日報/" + name]; if (eTag ? (!cur || cur.eTag !== eTag) : cur) throw Object.assign(new Error("保存 412"), { status: 412 });
@@ -65,6 +66,71 @@ function rowOfDay(s, k, d, old) {
 const honId = id => { if (String(id || "").startsWith(HONSHA_ID)) return HONSHA_ID; const b = honBase(); return b && b.id === id ? HONSHA_ID : id; };   // 本社は記入者ごとに分けてあっても、ファイルでは c_honsha（スマホ・工事日報と同じ）
 const isMine = (r, sid) => r && r.書式 && honId(r.書式.現場id) === honId(sid);
 
+/* ---------- 読む（2026-12-30：並べて読む・開いた日の分を先に出す） ---------- */
+const wListed = async () => (await wStore.list()).filter(it => { const m = /^個人_.+_(\d{4}-\d{2})\.json$/.exec(it.name); return m && m[1] >= MOVE_FROM.slice(0, 7); });
+const wMonth = it => it.name.match(/_(\d{4}-\d{2})\.json$/)[1];
+const wFresh = it => WS.files[it.name] === it.eTag && !!WS.cache[it.name];
+async function wFetch(it) { if (wFresh(it)) return; const r = await wStore.get(it.name, it); if (!r) return; WS.files[it.name] = r.eTag; WS.cache[it.name] = r.data; }
+// ファイルの中身を日報に入れる。early：先に読んだ分だけ（どのファイルにあるかの一覧 WS.seen は作り直さない）。現場の分からない日があった月を返す
+function wApply(listed, early) {
+  const miss = new Set(); honFit();
+  for (const it of listed) {
+    const data = WS.cache[it.name]; if (!data) continue;
+    Object.entries(data.日 || {}).forEach(([k, dd]) => (dd.行 || []).forEach(row => {
+      if (!row.書式 || k < MOVE_FROM) return;
+      let s = DB.現場.find(x => x.id === row.書式.現場id) || (honId(row.書式.現場id) === HONSHA_ID ? honBase() : null) || DB.現場.find(x => row.コード && String(x.コード) === String(row.コード));
+      if (!s) { miss.add(k.slice(0, 7)); if (!early) WS.unknown.includes(it.name + " " + k) || WS.unknown.push(it.name + " " + k); return; }
+      if (isHonshaSite(s) && (row.書式.担当者 || data.名前)) s = honPart(row.書式.担当者 || data.名前);   // 本社は記入者ごと
+      const key = wKey(s.id, k); if (!early) (WS.seen[key] ||= []).includes(it.name) || WS.seen[key].push(it.name);
+      const b = { ...row.書式 }; delete b.現場id;
+      WS.where[key] = it.name; WS.done[key] = true;
+      if (s.消した日[k] && s.消した日[k] >= (b.更新 || "")) return;   // この端末で消した日は戻さない（書くときに記入者のファイルからも外す）
+      const a = s.日[k], text = JSON.stringify(b);
+      if (!a || a.仮 || (b.更新 || "") >= (a.更新 || "")) { if (!a || JSON.stringify(a) !== text) s.日[k] = b; WS.sent[key] = text; }
+    }));
+  }
+  return miss;
+}
+/* 開いたとき：マスタや現場ごとのファイルを待たずに、開いた日の日報を先に読んで出す。
+   順番：見ている人・自分のその月 → その月のほかの人 → ほかの月。読んだ中身は writerSync がそのまま使う（読み直さない） */
+let WE = { listed: [] };
+async function writerEarly() {
+  try {
+    earlySite();
+    const listed = await wListed(), m = UI.day.slice(0, 7), q = typeof OPEN_Q !== "undefined" ? OPEN_Q : new URLSearchParams();
+    const who = [q.get("p"), q.get("w"), myName(), (day() || {}).担当者].filter(Boolean).map(nk), mine = it => who.some(w => it.name === `個人_${w}_${m}.json`);
+    WE.listed = listed; WL.all = listed.length; WL.n = 0;
+    const one = async it => { await wFetch(it); WL.n++; paintLoad(); };
+    const cur = listed.filter(it => wMonth(it) === m), first = cur.filter(mine), rest = cur.filter(it => !mine(it));
+    const p1 = pool(first, one).then(() => { if (first.length) earlyShow(first); });
+    await Promise.all([p1, pool(rest, one)]);
+    WL.months.add(m); earlyShow(cur);
+    const others = listed.filter(it => wMonth(it) !== m);
+    await pool(others, one);
+    others.forEach(it => WL.months.add(wMonth(it))); WL.allMonths = true; earlyShow(listed);
+    // 一覧にファイルが1つも無い月も「読み終わった」
+    WL.months.add(UI.day.slice(0, 7));
+  } catch (e) { console.warn("先に読めませんでした（あとの共有でもう一度読みます）", e); }
+}
+function earlyShow(list) {
+  if (busyEditing()) { wApply(list, true); paintLoad(); return; }
+  WL.miss = wApply(list, true); refreshSheet();
+  if (typeof MINE !== "undefined") try { openMine(); } catch (e) { console.warn(e); }
+}
+// 開いている現場の、現場ごとのファイル（前の日報・記入者の決まっていない日）。この日の分だけ先に入れる
+async function earlySite() {
+  const s = site(); if (!WL.on || !s) return;
+  const id = s.id, put = () => {
+    const x = DB.現場.find(v => v.id === id), b = WL.sites.get(id), k = UI.day, d = b && (b.日 || {})[k]; if (!x || !d || x.日[k] && !x.日[k].仮) return;
+    const off = [x.消した日[k], (b.消した日 || {})[k]].filter(Boolean).sort().pop(); if (!off || off < (d.更新 || "")) x.日[k] = d;
+  };
+  if (WL.sites.has(id)) { put(); return; }
+  if (isHonPart(s)) { WL.sites.set(id, null); return; }   // 本社は記入者のファイルだけ
+  if ((WE.asked ||= new Set()).has(id + WL.t)) return; WE.asked.add(id + WL.t);
+  try { const r = await store.get(fileOf(id)); WL.sites.set(id, r && r.data && r.data.現場 || null); if (UI.site === id) put(); if (!busyEditing()) refreshSheet(); }
+  catch (e) { console.warn("現場のファイルを先に読めませんでした", e); }
+}
+
 /* ---------- 合わせる（読む → 書く）。sync（現場ごとのファイル）のあとに流す ---------- */
 async function writerSync() {
   if (!signedIn() || WS.busy || !DB.現場.length) return;
@@ -72,30 +138,11 @@ async function writerSync() {
   try {
     // 1) 読む：記入者ごとのファイル（MOVE_FROM の月から）。変わったファイルだけ取り直し（WS.cache に中身を持つ）、
     //    どの日報がどのファイルにあるか（WS.seen）は毎回、全部のファイルの中身から作り直す（2026-11-16：読み直さなかったファイルの分を「消された」と取り違えたので）
-    const from = MOVE_FROM.slice(0, 7);
-    WS.readOk = false;
-    const listed = (await wStore.list()).filter(it => { const m = /^個人_.+_(\d{4}-\d{2})\.json$/.exec(it.name); return m && m[1] >= from; });
-    for (const it of listed) {
-      if (WS.files[it.name] === it.eTag && WS.cache[it.name]) continue;
-      const r = await wStore.get(it.name); if (!r) continue;
-      WS.files[it.name] = r.eTag; WS.cache[it.name] = r.data;
-    }
-    WS.seen = {}; WS.unknown = []; honFit();
-    for (const it of listed) {
-      const data = WS.cache[it.name]; if (!data) continue;
-      Object.entries(data.日 || {}).forEach(([k, dd]) => (dd.行 || []).forEach(row => {
-        if (!row.書式 || k < MOVE_FROM) return;
-        let s = DB.現場.find(x => x.id === row.書式.現場id) || (honId(row.書式.現場id) === HONSHA_ID ? honBase() : null) || DB.現場.find(x => row.コード && String(x.コード) === String(row.コード));
-        if (!s) { WS.unknown.includes(it.name + " " + k) || WS.unknown.push(it.name + " " + k); return; }
-        if (isHonshaSite(s) && (row.書式.担当者 || data.名前)) s = honPart(row.書式.担当者 || data.名前);   // 本社は記入者ごと
-        const key = wKey(s.id, k); (WS.seen[key] ||= []).includes(it.name) || WS.seen[key].push(it.name);
-        const b = { ...row.書式 }; delete b.現場id;
-        WS.where[key] = it.name; WS.done[key] = true;
-        if (s.消した日[k] && s.消した日[k] >= (b.更新 || "")) return;   // この端末で消した日は戻さない（書くときに記入者のファイルからも外す）
-        const a = s.日[k], text = JSON.stringify(b);
-        if (!a || (b.更新 || "") >= (a.更新 || "")) { if (!a || JSON.stringify(a) !== text) s.日[k] = b; WS.sent[key] = text; }
-      }));
-    }
+    WS.readOk = false; WS.err = "";
+    if (WL.early) await WL.early;   // 開いたときに先に読んでいる分を待つ（同じファイルを2度読まない）
+    const listed = await wListed();
+    await pool(listed, wFetch);
+    WS.seen = {}; WS.unknown = []; wApply(listed, false);
     // 同じ現場・同じ日に、2人（2つのファイル）の日報がある → 片方しか集計されないので知らせる
     WS.dups = Object.entries(WS.seen).filter(([, a]) => a.length > 1).map(([key, a]) => { const [sid, k] = key.split("|"), s = DB.現場.find(x => x.id === sid); return `${s ? siteLabel(s) : sid} ${k}（${a.map(n => n.replace(/^個人_|_\d{4}-\d{2}\.json$/g, "")).join("・")}）`; });
     // 記入者のファイルへ移した日が、どのファイルにも無い ＝ ほかの端末で消された？ → その記入者のファイルを取り直して、本当に無いときだけ控えから外す
@@ -147,7 +194,7 @@ async function writerSync() {
         } catch (e) { if ((e.status !== 412 && e.status !== 409) || n === 3) throw e; }
       }
     }
-  } catch (e) { console.warn("記入者ごとの日報を合わせられませんでした", e); syncMark("err", "日報を共有できません"); $("sync").title = e.message; }
+  } catch (e) { WS.err = e.message || "読めません"; console.warn("記入者ごとの日報を合わせられませんでした", e); syncMark("err", "日報を共有できません"); $("sync").title = e.message; }
   WS.busy = false;
 }
 // WS.seen："現場id|日" → その日報が入っている記入者のファイル名（2つ以上なら重複）。WS.cache：ファイル名 → 中身
@@ -199,7 +246,9 @@ function honEntryAgain() {
   if (UI.site !== H.id || UI.day !== H.k || day()) return;
   const s = honOf(H.who, H.k); if (s && s.id !== UI.site) detailSelectSite(s.id, H.k);
 }
-sync = async function () { await wSync0(); await writerSync(); honEntryAgain(); if (UI.tab === "sheet") refreshSheet(); if (UI.tab === "sum") renderSum(); };
+// 一度でも読み終わったら「読み込み中」を消す。読めなかったときは、読めなかったと出す（次の回で読めたら消える）
+function loadCheck() { if (WS.readOnce && !SY.err && !SY.busy) { if (WL.on || WL.err) loadEnd(); } else if (WL.on && !WS.busy && !SY.busy && (WS.err || SY.err)) loadEnd(WS.err || SY.err); else if (WL.on && !DB.現場.length && !SY.busy) loadEnd(); }
+sync = async function () { await wSync0(); await writerSync(); loadCheck(); honEntryAgain(); if (UI.tab === "sheet") refreshSheet(); if (UI.tab === "sum") renderSum(); };
 
 /* ---------- 他の人の日報も直せる（2026-11-17 ユーザー：見るだけをやめる。同時に直すのは「使用中」の札と交代で防ぐ） ----------
    前は「他の人の日報は見るだけ・同じ現場に行った人は『この日報を直す』で直せる」だった。いまは だれの日報でも直せる。
@@ -238,6 +287,7 @@ const rowPeople = (doc, r) => [...(r.本人 !== false && doc.名前 ? [doc.名�
 async function tabDay(d) {
   const who = VIEW_PERSON || (day() && String(day().担当者 || "").trim()) || TAB_WHO || entryWriter();
   TAB_EMPTY = null;
+  if (WL.on && !WL.months.has(d.slice(0, 7)) && WL.early) { toast("日報を読み込んでいます。読み終わったら開きます", 6000); await WL.early; }   // 読む前に「日報はありません」と出さない
   if (UI.detailView === "writer" || !who || !myName() || nk(who) === nk(myName())) { TAB_WHO = ""; setDay(d); return; }
   TAB_WHO = who;
   // 1) 日報の書式で書いた日報（記入者 → 作業員の順。今の現場を先に）
@@ -268,7 +318,7 @@ async function tabDay(d) {
 const browse0 = detailRenderBrowse;
 detailRenderBrowse = function () {
   browse0();
-  const E = TAB_EMPTY, on = !!(E && E.k === UI.day && E.site === UI.site && !day());
+  const E = TAB_EMPTY, on = !!(E && !loadHold() && E.k === UI.day && E.site === UI.site && !day());
   if (!on) { if (E && E.k !== UI.day) TAB_EMPTY = null; return; }
   $("sheet").hidden = true; document.querySelector(".sheet-actions").hidden = true;
   const fx = document.querySelector("#pSheet .fbar"); if (fx) fx.hidden = true;
@@ -284,13 +334,14 @@ function wPersonDays(name) {
   }
   return out;
 }
-detailPickPerson = function (name) {
+detailPickPerson = function (name, again) {
   const person = detailMasterPeople().find(p => nk(p.name) === nk(name));
   if (!person) { toast("マスターに登録されている人を選んでください"); detailRenderPeople(); return; }
   if (detailPeopleState.purpose === "entry") {   // ▾：この日報の記入者を決める
     if (!site() || !canEdit()) return;
     $("hTan").value = person.name; $("hTan").dispatchEvent(new Event("change")); closeDlg($("dPeople")); return;
   }
+  if (WL.on && !WL.allMonths && WL.early && !again) { toast("日報を読み込んでいます。読み終わったら開きます", 6000); WL.early.then(() => detailPickPerson(name, true)); return; }
   closeDlg($("dPeople"));
   VIEW_PERSON = person.name;   // この人の日報を見る（日付タブもこの人の日報へ）
   const k = UI.day, pref = detailPeopleState.onlySite ? detailPeopleState.site : "", all = wPersonDays(person.name);
@@ -316,7 +367,7 @@ function paintWriterBar() {
   bar.innerHTML = `✎ <b>${esc(d.担当者)}</b> さんが書いた日報です。直したときは、${esc(d.担当者)} さんにも知らせてください。`;
 }
 const wRS0 = refreshSheet;
-refreshSheet = function () { wRS0(); paintWriterBar(); };
+refreshSheet = function () { if (WL.on) earlySite(); wRS0(); paintWriterBar(); };   // 読み込み中に現場を替えたら、その現場のファイルも先に読む
 paintWriterBar();
 
 /* ---------- 開いたときは、今日の自分の日報（2026-11-19 ユーザー：前に見ていた現場（塩浜立体）の日報が出てしまう） ----------

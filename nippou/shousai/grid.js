@@ -195,6 +195,7 @@ function createGrid(opt) {
   // byBtn：▾（Alt+↓）から。時刻の窓はこのときだけ開く。打ち始め・F2・ダブルクリックは字のまま打つ（2026-12-25 ユーザー：2100 と打てるように）。
   // 指で触ったとき（iPad・スマホ）は、今までどおり窓で選ぶ
   function startEdit(mode, initial, byBtn) {
+    if (typeof loadHold === "function" && loadHold()) { opt.toast && opt.toast("日報を読み込んでいます。読み終わるまでお待ちください"); return false; }
     if (!editable(st.c)) { opt.toast && opt.toast("このセルは直せません"); return false; }
     if (opt.pick) {
       const { r, c } = st, r0 = top(), r1 = bot(), byHand = initial === undefined && mode === "edit" && lastPtr !== "mouse";

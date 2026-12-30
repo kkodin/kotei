@@ -1000,6 +1000,7 @@ function buildSheet() {
           <td><span class="tmp"><input id="hTmp" type="text" inputmode="decimal" autocomplete="off" title="気温（数字だけ。マイナスと小数点も可）">℃</span></td></tr>
     </table>
     <div id="tanList" class="clist" hidden></div>
+    <div id="loadBar" role="status"></div>
     <div id="kikaiNote"></div>
     <div id="chkBar"></div>
     <div class="mid">
@@ -1139,8 +1140,39 @@ function hideGridCandidate(key, c, v) {
   catch { toast("候補の設定をこの端末に保存できませんでした"); }
   return true;
 }
+/* 読み込み中の知らせ（2026-12-30 ユーザー：書式はすぐ出るのに中身が出るまで長く、読込中とも出ないので、書いていないと勘違いする）
+   WL.on：開いてから、日報をひととおり読み終わるまで。months：記入者のファイルを読み終わった月。sites：現場ごとのファイル（現場id → 中身。無ければ null）。
+   まだ読んでいない日が空のとき（loadHold）は、用紙を薄くして「読み込んでいます」と出し、書けないようにする
+   （空の用紙に書くと新しい日報になり、あとから読んだ本物の中身より新しいとみなされて上書きしてしまう）。読む所は writer.js の writerEarly */
+const WL = { on: false, err: "", months: new Set(), miss: new Set(), sites: new Map(), n: 0, all: 0, early: null, t: 0, slow: false };
+function dayLoading(k = UI.day) {
+  if (!WL.on) return false;
+  const m = String(k).slice(0, 7), old = typeof MOVE_FROM !== "undefined" && k < MOVE_FROM;
+  if (!UI.site) return !WL.months.has(m) || WL.miss.has(m);
+  return (!old && !WL.months.has(m)) || !WL.sites.has(UI.site);
+}
+const loadHold = () => { const d = day(); return (!d || !!d.仮) && dayLoading(); };
+function paintLoad() {
+  const el = $("loadBar"), sh = $("sheet"); if (!el || !sh) return;
+  const hold = loadHold(), soft = !hold && dayLoading(), num = WL.all ? `（${Math.min(WL.n, WL.all)}／${WL.all}）` : "";
+  sh.classList.toggle("wload", hold);
+  const h = hold ? `<div class="ldB"><i class="ldS"></i><div><b>日報を読み込んでいます…${num}</b><small>${WL.slow ? "時間がかかっています。電波を確かめて、もう少しお待ちください。" : "書いてある内容は、このあと出ます。読み終わるまで書き込めません。"}</small></div></div>`
+    : soft ? `<div class="ldL"><i class="ldS"></i>最新の内容を確かめています…${num}</div>`
+    : WL.err ? `<div class="ldE"><span><b>日報を読み込めませんでした。</b>書いてあるのに空に見えていることがあります。</span><button type="button" id="ldAgain">もう一度読む</button></div>` : "";
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }
+}
+document.addEventListener("click", e => { if (e.target.closest("#ldAgain")) { loadStart(); if (typeof writerEarly === "function") WL.early = writerEarly(); syncSoon(0); } });
+function loadStart() {
+  WL.on = true; WL.err = ""; WL.months.clear(); WL.miss.clear(); WL.sites.clear(); WL.n = WL.all = 0; WL.slow = WL.allMonths = false; const t = WL.t = Date.now();
+  setTimeout(() => { if (WL.on && WL.t === t) { WL.slow = true; paintLoad(); } }, 15000);
+  setTimeout(() => { if (WL.on && WL.t === t) loadEnd("時間内に読み終わりませんでした"); }, 90000);   // 止まったままにしない
+  paintLoad();
+}
+function loadEnd(err) { WL.on = false; WL.err = err || ""; if (!busyEditing()) refreshSheet(); else paintLoad(); }
+// いくつかずつ並べて読む（1つずつだと、ファイルの数だけ待つ）
+async function pool(list, fn, n = 8) { let i = 0; const run = async () => { while (i < list.length) { const x = list[i++]; await fn(x); } }; await Promise.all(Array.from({ length: Math.min(n, list.length) }, run)); }
 function refreshSheet() {
-  detailRenderBrowse();
+  detailRenderBrowse(); paintLoad();
   const s = site(), d = day();
   $("hGen").textContent = gen() ? genName(gen()) : "";   // 元請業者は現場名から出る（2026-11-18 ユーザー：元請は入れなくてよい。押しても何も起きない）
   // 現場名（押すと「現場名を選ぶ」）。右に（本社）✓（現場名が本社のときは出さない）
@@ -1177,7 +1209,7 @@ function refreshSheet() {
   const cnt = countByShoku(d), tot = cnt.reduce((a, x) => a + x[1], 0);
   $("cntDn").textContent = tot ? "作業員 " + cnt.map(([k, n]) => k + " " + n + "名").join("・") + "　計 " + tot + "名" : "";
   $("cntUp").textContent = "";
-  $("status").textContent = (d && d.更新 ? "最後に直した " + d.更新 : s ? "まだ書いていない日" : "") + (s && ((s.工期開始 && UI.day < s.工期開始) || (s.工期終了 && UI.day > s.工期終了)) ? `　※ 工期（${s.工期開始 || ""}〜${s.工期終了 || ""}）の外の日です` : "") + (s && s.完了 ? "　※ 完了した現場です" : "");
+  $("status").textContent = (d && d.更新 ? "最後に直した " + d.更新 : loadHold() ? "日報を読み込んでいます…" : s ? "まだ書いていない日" : "") + (s && ((s.工期開始 && UI.day < s.工期開始) || (s.工期終了 && UI.day > s.工期終了)) ? `　※ 工期（${s.工期開始 || ""}〜${s.工期終了 || ""}）の外の日です` : "") + (s && s.完了 ? "　※ 完了した現場です" : "");
   renderTabs();
 }
 function renderTabs() {
@@ -1930,18 +1962,21 @@ function shareWorker(w, fields) {
 }
 async function startAuth() {
   showMstat();
-  if (DEMO) { $("who").textContent = "試し（共有はこのブラウザの中）"; loadPeople().then(() => { if (UI.tab === "master") renderMaster(); }).catch(console.warn); startSync(); return; }
+  const early = () => { WL.early = (document.readyState === "loading" ? new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve()).then(() => writerEarly()); };   // writer.js はこのファイルのあとに読まれる
+  if (DEMO) { loadStart(); early(); $("who").textContent = "試し（共有はこのブラウザの中）"; loadPeople().then(() => { if (UI.tab === "master") renderMaster(); }).catch(console.warn); startSync(); return; }
   syncMark("", "このブラウザだけ"); $("sync").title = "サインインすると、ほかの PC・iPad と日報を共有します";
   if (location.protocol === "file:" || !window.msal || !CFG.clientId) return;
   // サインインは共通の部品（common/auth.js）。戻り先は置き場のいちばん上（Entra に登録済み）
-  let s = null;
-  try { s = await HX.signIn(); } catch (e) { console.warn(e); return; }
+  let s = null; loadStart();
+  try { s = await HX.signIn(); } catch (e) { console.warn(e); loadEnd("サインインできませんでした"); return; }
   msalApp = s.app; if (s.error) console.warn(s.error);
   const acc = s.account;
-  if (!acc) { $("bSignIn").hidden = false; toast("ほかの PC・iPad と日報を共有するには「サインイン」してください"); return; }
+  if (!acc) { loadEnd(); $("bSignIn").hidden = false; toast("ほかの PC・iPad と日報を共有するには「サインイン」してください"); return; }
   $("who").textContent = acc.name || acc.username;
   renderPickers(); refreshSheet();   // 「サインインすると出ます」を消す
+  early();   // 開いた日の日報を先に読む（マスタと並べて）
   await loadMasters(true);
+  if (WL.on && typeof WE !== "undefined" && WE.listed.length) earlyShow(WE.listed);   // 初めての端末：現場一覧を読んだので、先に読んだ日報をもう一度当てる
   setInterval(() => loadMasters(true), 30 * 60 * 1000);
   startSync();
 }
@@ -2006,22 +2041,25 @@ const enc = p => p.split("/").map(encodeURIComponent).join("/");
 // 試し（?demo）：OneDrive の代わりにこのブラウザの別の場所（2台目は localStorage を分けて試す）
 const DSTORE = "jouyou_demo_store";
 const dAll = () => { try { return JSON.parse(localStorage.getItem(DSTORE)) || {}; } catch (e) { return {}; } };
+// 一覧でもらったアドレスから中身を読む（期限切れなどで読めなければ null → 名前から読み直す）
+async function getByUrl(it) { try { const b = await fetch(it.url, { cache: "no-store" }); return b.ok ? { data: await b.json(), eTag: it.eTag } : null; } catch (e) { return null; } }
 const store = {
   async list() {
     if (DEMO) return Object.entries(dAll()).map(([name, x]) => ({ name, eTag: x.eTag }));
     const F = CFG.kotei, out = [];
-    let url = `${GRAPH}/drives/${F.driveId}/items/${F.itemId}:/${enc(SDIR)}:/children?$top=999&$select=name,eTag,file`;
+    let url = `${GRAPH}/drives/${F.driveId}/items/${F.itemId}:/${enc(SDIR)}:/children?$top=999`;   // $select を付けない：中身のアドレス（downloadUrl）も一緒にもらい、1回で読む
     while (url) {
       const res = await fetch(url, { headers: { Authorization: "Bearer " + await token() } });
       if (res.status === 404) return out;
       if (!res.ok) throw httpErr(res, "一覧");
       const j = await res.json();
-      j.value.forEach(x => { if (x.file) out.push({ name: x.name, eTag: x.eTag }); });
+      j.value.forEach(x => { if (x.file) out.push({ name: x.name, eTag: x.eTag, url: x["@microsoft.graph.downloadUrl"] }); });
       url = j["@odata.nextLink"] || null;
     }
     return out;
   },
-  async get(name) {
+  async get(name, it) {
+    if (it && it.url) { const x = await getByUrl(it); if (x) return x; }
     if (DEMO) { const x = dAll()[name]; return x ? { data: JSON.parse(x.data), eTag: x.eTag } : null; }
     const F = CFG.kotei, h = { Authorization: "Bearer " + await token() };
     const res = await fetch(`${GRAPH}/drives/${F.driveId}/items/${F.itemId}:/${enc(SDIR + "/" + name)}`, { headers: h });
@@ -2092,12 +2130,15 @@ async function sync() {
   try {
     // 1) 読む：ほかの端末が書いたもの（eTag が変わったもの）を合わせる
     let commonIt = null;
-    for (const it of await store.list()) {
+    const listed = await store.list(), got = new Map(), idOf = it => (it.name.match(/^現場_(.+)\.json$/) || [])[1];
+    // 変わったファイルを並べて読む（合わせるのは下で1つずつ）
+    await pool(listed.filter(it => { const id = idOf(it), f = SY.files[id]; return id && !id.startsWith(HONSHA_ID + "~") && !(f && f.eTag === it.eTag); }), async it => { got.set(it.name, await store.get(it.name, it)); });
+    for (const it of listed) {
       if (it.name === "共通.json") { commonIt = it; continue; }
       const m = it.name.match(/^現場_(.+)\.json$/); if (!m) continue;
       const id = m[1], f = SY.files[id]; if (id.startsWith(HONSHA_ID + "~")) continue;
       if (f && f.eTag === it.eTag) continue;
-      const r = await store.get(it.name); if (!r || !r.data || !r.data.現場) continue;
+      const r = got.get(it.name); if (!r || !r.data || !r.data.現場) continue;
       const rs = r.data.現場;
       let g = DB.元請.find(x => nk(x.名前) === nk(r.data.元請名));
       if (!g) { g = { id: "g_" + (nk(r.data.元請名) || "（元請なし）"), 名前: r.data.元請名 || "（元請なし）" }; DB.元請.push(g); }
@@ -2183,6 +2224,7 @@ const hm = t => { const d = new Date(t); return pad(d.getHours()) + ":" + pad(d.
 function formMissing() { return false; }
 function blinkForm() { const L = $("hForm").closest("label"); L.classList.remove("blink"); void L.offsetWidth; L.classList.add("blink"); }
 function canEdit() {
+  if (loadHold()) { toast("日報を読み込んでいます。読み終わるまでお待ちください"); return false; }
   if (formMissing() && (site() ? FORM_READY || !signedIn() : true)) { toast("先に右上の「区分」（常用・請負）を選んでください", 4000); blinkForm(); return false; }
   if (!RO) return true;
   toast(RO.by && !RO.gone ? `${RO.by.名前}さんが ${hm(RO.by.開始)} から使っています。見るだけ（閲覧のみ）で開いています` : "見るだけ（閲覧のみ）で開いています。上の「編集する」で直せます");
