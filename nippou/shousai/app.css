@@ -244,6 +244,13 @@ button.tg.on { background: var(--head); color: #fff; }
 table.ksum { width: 100%; border-collapse: collapse; font-size: 13px; border: 1.5px solid #333; }
 table.ksum th { background: #f4f6f8; font-weight: normal; border: 1px solid #888; padding: 2px 6px; height: 22px; }
 table.ksum th.kt { background: #fff; border-bottom: 1.5px solid #333; }
+/* 工種別／外注別の切り替え（2026-12-30） */
+table.ksum .ksw { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+table.ksum .ksw button { font: inherit; font-size: 11px; line-height: 1.3; padding: 1px 6px; border: 1px solid #1f4e79; background: #fff; color: #1f4e79; cursor: pointer; white-space: nowrap; }
+table.ksum .ksw button:first-child { border-radius: 4px 0 0 4px; }
+table.ksum .ksw button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+table.ksum .ksw button.on { background: #1f4e79; color: #fff; }
+@media print { table.ksum .ksw { display: none; } }
 table.ksum td { border: 1px solid #aaa; padding: 2px 8px; height: 22px; }
 table.ksum td.r { text-align: right; }
 table.ksum td.night { color: #3a3a9a; }

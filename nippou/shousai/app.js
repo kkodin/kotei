@@ -377,20 +377,38 @@ function countByShoku(d) {
   const order = [...DB.職種];
   return [...m.entries()].sort((a, b) => { const ia = order.indexOf(a[0]), ib = order.indexOf(b[0]); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
 }
-// 工種別の集計（右の欄・Excel・PDF）：{ rows: [{ k, n, 昼, 夜 }], 計, 夜あり }
+// 右の欄の集計（画面・Excel・PDF）：工種別／外注別を切り替える（2026-12-30 ユーザー）。選んだ方は端末ごとに覚え（UI.sumBy）、Excel・PDF も画面と同じ方で出す
+// 外注別＝社員・作業員（自社）・外注は会社ごと。{ rows: [{ k, n, 昼, 夜 }], 計, 夜あり }
+const sumByCo = () => UI.sumBy === "外注";
+const sumTitle = () => sumByCo() ? "外注別の集計" : "工種別の集計";
+const sumHead = () => sumByCo() ? "会社" : "工種";
+const SUM_EMP = "社員", SUM_WRK = "作業員（自社）", SUM_NONE = "（会社なし）";
+// 日報の会社の欄が先。空なら名簿から。自社の人は名簿の区分で社員・作業員に分ける（名簿にいない人は作業員）
+function sumGroupOf(r) {
+  const co = String(r[12] || "").trim() || companyOf(r[0]);
+  if (!co) return SUM_NONE;
+  if (co !== SELF && co !== OLD_SELF) return co;
+  const p = pplOf(r[0]), k = nk(r[0]);
+  return (p ? p.区分 === "社員" : MS.社員.some(n => nk(n) === k)) ? SUM_EMP : SUM_WRK;
+}
 function kouSum(d) {
-  const m = new Map();
-  rowsOf(d).forEach(r => { if (r && r[0]) { const k = r[3] || "（工種なし）", x = m.get(k) || { 昼: 0, 夜: 0 }; x[shiftOf(r) === "夜" ? "夜" : "昼"]++; m.set(k, x); } });
-  const rows = countByShoku(d).map(([k, n]) => ({ k, n, ...m.get(k) }));
+  const m = new Map(), co = sumByCo();
+  rowsOf(d).forEach(r => { if (r && r[0]) { const k = co ? sumGroupOf(r) : r[3] || "（工種なし）", x = m.get(k) || { 昼: 0, 夜: 0 }; x[shiftOf(r) === "夜" ? "夜" : "昼"]++; m.set(k, x); } });
+  const ord = k => k === SUM_EMP ? 0 : k === SUM_WRK ? 1 : k === SUM_NONE ? 3 : 2;   // 外注は日報に出てくる順
+  const keys = co ? [...m.keys()].sort((a, b) => ord(a) - ord(b)) : countByShoku(d).map(x => x[0]);
+  const rows = keys.map(k => { const x = m.get(k); return { k, n: x.昼 + x.夜, ...x }; });
   return { rows, 計: rows.reduce((a, x) => a + x.n, 0), 夜あり: rows.some(x => x.夜) };
 }
 function kouSumHTML(d, title) {
-  const K = kouSum(d), nc = K.夜あり ? 4 : 2, tt = title ? `<tr><th class="kt" colspan="${nc}">工種別の集計</th></tr>` : "";
-  if (!K.rows.length) return title ? `<table class="ksum"><thead>${tt}<tr><th>工種</th><th>人員</th></tr></thead><tbody><tr><td class="ksE" colspan="2">下の作業員から数えます</td></tr></tbody></table>` : "";
-  return `<table class="ksum"><thead>${tt}<tr><th>工種</th>${K.夜あり ? "<th>昼</th><th>夜</th>" : ""}<th>人員</th></tr></thead><tbody>` +
+  const btn = (v, t) => `<button type="button" data-sumby="${v}" class="${(v === "外注") === sumByCo() ? "on" : ""}" aria-pressed="${(v === "外注") === sumByCo()}" title="${v === "外注" ? "社員・作業員（自社）・外注の会社ごとの人数" : "工種ごとの人数"}（Excel・PDF も選んだ方で出ます）">${t}</button>`;
+  const K = kouSum(d), nc = K.夜あり ? 4 : 2, tt = title ? `<tr><th class="kt" colspan="${nc}"><span class="ktt">${sumTitle()}</span><span class="ksw">${btn("工種", "工種別")}${btn("外注", "外注別")}</span></th></tr>` : "";
+  if (!K.rows.length) return title ? `<table class="ksum"><thead>${tt}<tr><th>${sumHead()}</th><th>人員</th></tr></thead><tbody><tr><td class="ksE" colspan="2">下の作業員から数えます</td></tr></tbody></table>` : "";
+  return `<table class="ksum"><thead>${tt}<tr><th>${sumHead()}</th>${K.夜あり ? "<th>昼</th><th>夜</th>" : ""}<th>人員</th></tr></thead><tbody>` +
     K.rows.map(x => `<tr><td>${esc(x.k)}</td>${K.夜あり ? `<td class="r">${x.昼 || ""}</td><td class="r night">${x.夜 || ""}</td>` : ""}<td class="r">${x.n}名</td></tr>`).join("") +
     `</tbody><tfoot><tr><td>計</td>${K.夜あり ? `<td class="r">${K.rows.reduce((a, x) => a + x.昼, 0)}</td><td class="r">${K.rows.reduce((a, x) => a + x.夜, 0)}</td>` : ""}<td class="r">${K.計}名</td></tr></tfoot></table>`;
 }
+// 見るだけのときも切り替えられる（日報の中身は変えない）
+document.addEventListener("click", e => { const b = e.target.closest("[data-sumby]"); if (!b) return; UI.sumBy = b.dataset.sumby; saveUI(); $("kouSum").innerHTML = kouSumHTML(day(), true); });
 
 /* ================= 元に戻す ================= */
 let UNDO = [], REDO = [];
@@ -3802,7 +3820,7 @@ function daySheetPage(wb, s, x, d, full, pi, pn) {
   put("A4", "現場名"); put("B4", s.名前, "B4:I4"); put("J4", d.天気 || ""); put("K4", d.気温 !== "" && d.気温 != null ? d.気温 + "℃" : "℃");
   ws.getCell("K4").alignment = { vertical: "middle", horizontal: "right" };
   // 左：作業内容 5段（2行ずつ）／右：工種別の集計（2026-10-31 ユーザー：サイン・備考をやめた）
-  put("A5", "作　業　予　定", "A5:F6"); put("G5", "完　了　報　告", "G5:K6"); put("L5", "工種別の集計", "L5:P6");
+  put("A5", "作　業　予　定", "A5:F6"); put("G5", "完　了　報　告", "G5:K6"); put("L5", sumTitle(), "L5:P6");
   for (let i = 0; i < UP_ROWS; i++) {
     const r = 7 + i * 2, row = d.上[i] || [];
     put("A" + r, row[1] || "", `A${r}:F${r + 1}`).alignment = { vertical: "middle", horizontal: "left", wrapText: true, indent: 1 };
@@ -3810,7 +3828,7 @@ function daySheetPage(wb, s, x, d, full, pi, pn) {
   }
   const KS = kouSum(full), KR = KS.rows.length > 8 ? [...KS.rows.slice(0, 7), { k: "ほか", n: KS.rows.slice(7).reduce((a, x) => a + x.n, 0), 夜: KS.rows.slice(7).reduce((a, x) => a + x.夜, 0) }] : KS.rows;
   const ninTxt = x => x.n + "名" + (KS.夜あり && x.夜 ? `（夜${x.夜}）` : "");
-  put("L7", "工種", "L7:N7"); put("O7", "人員", "O7:P7");
+  put("L7", sumHead(), "L7:N7"); put("O7", "人員", "O7:P7");
   for (let j = 0; j < 8; j++) { const r = 8 + j, x = KR[j]; put("L" + r, x ? x.k : "", `L${r}:N${r}`); put("O" + r, x ? ninTxt(x) : "", `O${r}:P${r}`).alignment = { vertical: "middle", horizontal: "right" }; }
   put("L16", "計", "L16:N16"); put("O16", KS.計 ? ninTxt({ n: KS.計, 夜: KS.rows.reduce((a, x) => a + x.夜, 0) }) : "", "O16:P16").alignment = { vertical: "middle", horizontal: "right" };
   const H = [["A17", "作業員名", "A17:B17"], ["C17", "始業時間"], ["D17", "終業時間"], ["E17", "工種"], ["F17", "残業時間"], ["G17", "使用機材", "G17:H17"], ["I17", "規格・形式"], ["J17", "数量"], ["K17", "材料名", "K17:M17"], ["N17", "数量"], ["O17", "実費", "O17:P17"]];
@@ -3970,7 +3988,7 @@ function dayPageHTML(s, x, d, full, pi, pn) {
   h.push(`<tr class="a">${c("現場名")}${c(s.名前, "", sp(8))}${c(d.天気 || "")}${c((d.気温 ?? "") + "℃")}</tr>`);
   // 上の5段（Excel は2行ずつ）。空の行は高さがつぶれるので、1段＝高い1行で組む
   // 左：作業内容 5段／右：工種別の集計（2026-10-31 ユーザー：サイン・備考をやめた）
-  h.push(`<tr class="a2">${c("作　業　予　定", "", sp(6))}${c("完　了　報　告", "", sp(5))}${c("工種別の集計", "", sp(5))}</tr>`);
+  h.push(`<tr class="a2">${c("作　業　予　定", "", sp(6))}${c("完　了　報　告", "", sp(5))}${c(sumTitle(), "", sp(5))}</tr>`);
   for (let i = 0; i < UP_ROWS; i++) h.push(`<tr class="a2"><td class="wk"${sp(6)}>${fitP(up(i)[1] || "", 6)}</td><td class="wk"${sp(5)}>${fitP(up(i)[4] || "", 5)}</td>${i === 0 ? `<td class="ks"${sp(5, UP_ROWS)}>${kouSumHTML(full)}</td>` : ""}</tr>`);
   h.push(`<tr class="b2">${c("作業員名", "", sp(2))}${c("始業時間")}${c("終業時間")}${c("工種")}${c("残業時間")}${c("使用機材", "", sp(2))}${c("規格・形式")}${c("数量")}${c("材料名", "", sp(3))}${c("数量")}${c("実費", "", sp(2))}</tr>`);
   const nCar = PG.car, n = PG.dn;
