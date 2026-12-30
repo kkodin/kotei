@@ -368,7 +368,42 @@ function paintWriterBar() {
   bar.innerHTML = `✎ <b>${esc(d.担当者)}</b> さんが書いた日報です。直したときは、${esc(d.担当者)} さんにも知らせてください。`;
 }
 const wRS0 = refreshSheet;
-refreshSheet = function () { if (WL.on) earlySite(); wRS0(); paintWriterBar(); };   // 読み込み中に現場を替えたら、その現場のファイルも先に読む
+/* 現場名が空でも、記入者のその日の日報を見せる（2026-12-30 ユーザー：現場名が選択されていなくても、記入者が選択されているのでその人の日報を見れるように）。
+   もとは「1月28日の日報が無い」：11月より前の日は作業報告のカレンダーに出ず、その日を押すと現場なしの白紙が開くので、消えたように見えた。
+   ・記入者の日報（無ければ、作業員に入っている日報）が1つなら開く。2つ以上なら、上の帯で現場を選んでもらう。読み終わるまでは帯だけ（あとから2つ目が来ることがある）
+   ・窓を開いている間・入力の最中は動かさない。別の現場の日報を書くときは、開いた日報の現場名から選ぶ */
+const blankWho = () => $("hTan").value.trim() || myName();
+function blankDays() {
+  const who = blankWho(); if (site() || !who) return [];
+  const L = wPersonDays(who).filter(x => x.k === UI.day), w = L.filter(x => x.w); return w.length ? w : L;
+}
+let BLANK_T = null;
+function openBlank() {
+  BLANK_T = null;
+  if (site() || WL.on || busyEditing() || $("pSheet").hidden || document.querySelector("dialog[open]")) return;
+  const L = blankDays(); if (L.length !== 1) return;
+  UI.detailView = "site"; detailSelectSite(L[0].s.id, UI.day);
+  toast(`${blankWho()} さんの ${jpDate(UI.day)} の日報（${siteLabel(L[0].s)}）を開きました。別の現場の日報を書くときは、現場名を押して選んでください`, 6000);
+}
+function paintDayBar() {
+  let bar = $("dyBar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "dyBar"; bar.className = "wrbar"; $("roBar").after(bar);
+    bar.onclick = e => { const b = e.target.closest("[data-sid]"); if (b) { UI.detailView = "site"; detailSelectSite(b.dataset.sid, UI.day); } }; }
+  const L = blankDays();
+  bar.hidden = !L.length;
+  bar.innerHTML = L.length ? `<b>${esc(blankWho())} さんの ${jpDate(UI.day)} の日報があります。</b>押すと開きます： ${L.map(x => `<button type="button" data-sid="${esc(x.s.id)}">${esc(siteLabel(x.s))}</button>`).join(" ")}` : "";
+  if (L.length === 1 && !BLANK_T) BLANK_T = setTimeout(openBlank, 0);
+}
+refreshSheet = function () { if (WL.on) earlySite(); wRS0(); paintWriterBar(); paintDayBar(); };
+// 現場名が空のときも日付のタブを出す（印は、記入者の日報がある日）
+const wTabs0 = renderTabs;
+renderTabs = function () {
+  if (site()) return wTabs0();
+  const who = blankWho(), has = new Set(who ? wPersonDays(who).map(x => x.k) : []), [a, b] = period(UI.day), md = x => +x.slice(5, 7) + "/" + +x.slice(8);
+  $("tabs").innerHTML = `<span class="per">${md(a)}〜${md(b)}</span>` + datesIn(a, b).map(x => { const w = wd(x);
+    return `<button data-d="${x}" class="${x === UI.day ? "on " : ""}${has.has(x) ? "has " : ""}${w === 0 ? "sun" : w === 6 ? "sat" : ""}" title="${jpDate(x)}(${WD[w]})">${+x.slice(8)}(${WD[w]})</button>`; }).join("");
+  const on = $("tabs").querySelector(".on"); on && on.scrollIntoView({ block: "nearest", inline: "nearest" });
+};   // 読み込み中に現場を替えたら、その現場のファイルも先に読む
 paintWriterBar();
 
 /* ---------- 開いたときは、今日の自分の日報（2026-11-19 ユーザー：前に見ていた現場（塩浜立体）の日報が出てしまう） ----------

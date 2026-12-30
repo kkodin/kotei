@@ -11,7 +11,7 @@ function rcTarget(e, src) {
   e[src].forEach((p, k) => out.set(k, p)); return out;
 }
 function reconcileOpen() {
-  const list = (DIFF.list || []).filter(e => DIFF.all || !e.done);
+  const list = (DIFF.list || []).filter(e => !e.none && (DIFF.all || !e.done));
   dlg(`<div class="dh"><h2>他の記録との違い：まとめて合わせる</h2><button data-close>×</button></div>
     <p class="pinfo">チェックした人・日ごとに採用する候補を選びます。工事日報・共有の配置確定データ・詳細日報の「人と現場」を合わせます。作業内容・機材・材料・金額は候補から上書きしません。</p>
     ${DIFF.err.length ? `<p class="ng">${esc(DIFF.err.join(" ／ "))}</p>` : ""}
@@ -19,7 +19,7 @@ function reconcileOpen() {
     <div class="rc-common">チェックした行に同じ候補を指定：${RC_SOURCES.map(([s, t]) => `<button data-rc-common="${s}">${t}</button>`).join("")}</div>
     <div class="gwrap"><table class="list rc-table"><thead><tr><th>対象</th><th>日・人</th>${RC_SOURCES.map(([, t]) => `<th>${t}</th>`).join("")}</tr></thead><tbody>${list.map((e, i) => `<tr><td><input type="checkbox" data-rc-check="${i}"${RC.checked.has(e.id) ? " checked" : ""} aria-label="${esc(e.name)} ${e.k}を処理"></td><td>${esc(e.k)}<br>${esc(e.name)}</td>${RC_SOURCES.map(([s]) => `<td><label class="rc-option${e.diff[s] ? " different" : ""}"><input type="radio" name="rc-${i}" data-rc-source="${i}|${s}"${RC.choices.get(e.id) === s ? " checked" : ""}${!e[s] ? " disabled" : ""}><span>${e[s] ? esc(dtxt(e[s])) : "未取得"}</span></label></td>`).join("")}</tr>`).join("") || '<tr><td colspan="6">違いはありません。</td></tr>'}</tbody></table></div>
     <details class="rc-admin"><summary>管理者向け：クロジカCSV・比較の読み直し</summary><p class="pinfo">CSVの読み込みは管理者が行います。クロジカ本体への更新は行わず、修正一覧を出力します。</p><button id="dKuro">クロジカCSVを読み込んで比較</button><button id="rcReload">比較を読み直す</button></details>
-    <p id="rcStatus" role="status"></p><div class="btns"><button id="rcPreview">チェックした行の変更内容を確認</button><button data-close>閉じる</button></div>`, "wide keep reconcile");
+    <p id="rcStatus" role="status"></p><div class="btns"><button id="rcKeep" title="記録は変えず、確認済みにする。元の記録が変わったら、また出ます">チェックした行はこのままでよい</button><button id="rcPreview">チェックした行の変更内容を確認</button><button data-close>閉じる</button></div>`, "wide keep reconcile");
   const body = $("dlgBody");
   const status = () => $("rcStatus").textContent = `${list.filter(e => RC.checked.has(e.id)).length}件をチェックしています`;
   body.querySelectorAll("[data-rc-check]").forEach(el => el.onchange = () => { const e = list[+el.dataset.rcCheck]; el.checked ? RC.checked.add(e.id) : RC.checked.delete(e.id); status(); });
@@ -30,6 +30,13 @@ function reconcileOpen() {
   $("dAll").onchange = () => { DIFF.all = $("dAll").checked; reconcileOpen(); };
   $("dKuro").onclick = diffPickKuro;
   $("rcReload").onclick = async () => { DIFF.H = { years: {} }; Object.keys(DOCS).forEach(m => delete DOCS[m]); await diffBadge(true); reconcileOpen(); };
+  // 2026-12-30 ユーザー「確認しても何も変わらない」：まとめて合わせる窓にしたとき「このままでよい」が無くなり、確かめても件数が減らなかった
+  $("rcKeep").onclick = async () => {
+    const L = list.filter(e => RC.checked.has(e.id) && !e.done); if (!L.length) { toast("このままでよい行をチェックしてください"); return; }
+    $("rcKeep").disabled = true;
+    try { await diffKeep(L); L.forEach(e => RC.checked.delete(e.id)); reconcileOpen(); toast(`${L.length}件を確認済みにしました`); }
+    catch (e) { $("rcKeep").disabled = false; toast("残せませんでした：" + e.message, 8000); }
+  };
   $("rcPreview").onclick = async () => {
     const chosen = list.filter(e => RC.checked.has(e.id));
     if (!chosen.length) { toast("処理する行をチェックしてください"); return; }
@@ -90,6 +97,9 @@ function rcAdjustHaichi(d, e, target) {
       if (row.担当が行った && nk(tantoName(row.担当)) === nk(e.name)) row.担当が行った = false;
     }
   });
+  // 外注の欄の担当（黄色）：選んだ現場でなければ黄色を外す（2026-11-21）
+  const gaiMine = row => row && row.担当が行った && nk(tantoName(row.担当)) === nk(e.name);
+  (d.外注 || []).forEach(row => { if (gaiMine(row) && !target.has(plOf(row.現場名, row.現場コード).key)) row.担当が行った = false; });
   d.本社 = (d.本社 || []).filter(w => !match(w));
   if (d.機材センター) d.機材センター.人 = (d.機材センター.人 || []).filter(w => !match(w));
   d.休み = (Array.isArray(d.休み) ? d.休み : []).filter(w => !match(w));
@@ -97,6 +107,7 @@ function rcAdjustHaichi(d, e, target) {
     if (pl.label === REST) { (d.休み ||= []).push({ 氏名: e.name }); return; }
     if (isOffice(pl.label)) { (d.本社 ||= []).push({ 氏名: e.name, 記載: "本社内勤" }); return; }
     if (pl.label === "機材センター") { ((d.機材センター ||= {}).人 ||= []).push({ 氏名: e.name }); return; }
+    if ((d.外注 || []).some(row => gaiMine(row) && plOf(row.現場名, row.現場コード).key === pl.key)) return;   // 外注の欄の担当として載っている
     const rows = (d.現場 ||= []);
     let row = rows.find(r => plOf(r.現場名, r.現場コード).key === pl.key);
     if (!row) { row = { 現場名: pl.label, 現場コード: pl.code, 区分: pl.night ? "夜勤" : "昼勤", 作業内容: "", 作業員: [] }; rows.push(row); }

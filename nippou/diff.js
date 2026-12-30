@@ -4,6 +4,8 @@
    ・くらべるのは「その人がその日どの現場にいたか」（工事コード、無ければ現場名）。昼夜・作業内容はくらべない。名簿にいる人だけ（外注の人は名前が名簿に無い）。
      配置確定：その日の確定があれば、全員をくらべる。常用日報：その日に人が書いてある現場についてだけ。クロジカ：その人が出てくる日だけ（全員が書いているわけではない）。
    ・直す：その人の日報のその日を、選んだ元に合わせる（合わない行を消し、足りない現場を足す。行.取込 = "check:日|現場"）。ほかの人の日報に参加者として入っている分は消さない。
+   ・日報がまだない（2026-12-30 ユーザー：日報に入っていなくて配置確定に入っているのは、記録が違うのではなく、日報がまだ作られていないだけ）：
+     その人のその日に日報の行が1つも無く、配置確定（か詳細日報）にはいる日。「違う」には数えず、別のボタン「日報がまだない ○件」で、配置確定からまとめて作る（makeOpen）。
    ・「このままでよい」：日報のフォルダの 確認済みの違い.json に残す（だれ・いつ・そのときの中身）。元の中身が変わったらまた出す。 */
 "use strict";
 const DIFF = { m: "", list: null, busy: false, err: [], kuro: null, all: false, H: { years: {} } };
@@ -42,6 +44,8 @@ async function diffHai(map, m, ctx) {
       (g.作業員 || []).forEach(w => add(w.氏名, pl));
       if (g.担当が行った && tantoName(g.担当)) add(tantoName(g.担当), pl);
     });
+    // 外注の欄の担当（黄色＝担当が行った）も、その現場にいたことにする（2026-11-21）
+    haiGai(d).forEach(b => { const t = tantoName(b.担当); if (t) add(t, plOf(b.現場名, "", haiNight(b.昼夜), b.作業内容)); });
     (d.本社 || []).forEach(h => { const t = haiHonsha(h.記載); add(h.氏名, t.off ? plOf(REST, "", false, t.work) : plOf("本社", "", false, t.work || "")); });
     const kc = d.機材センター || {}; (kc.人 || []).forEach(w => add(w.氏名, plOf("機材センター", "", false, String(kc.作業内容 || ""))));
     (Array.isArray(d.休み) ? d.休み : []).forEach(w => { const n = typeof w === "string" ? w : w && w.氏名; if (n) add(n, plOf(REST, "", false, "")); });
@@ -57,7 +61,7 @@ async function diffJou(map, m, ctx) {
       const L = (d.上 || []).filter(r => r && r.some(Boolean)).map(r => r[1] || r[0] || "").filter(Boolean).join(" ");
       const pl = plOf(s.略称 || s.名前, s.コード, false, L);
       (ctx.jouSites[k] ||= new Set()).add(pl.key);
-      ppl.forEach(r => { const p = diffPerson(r[0]); if (p) dput(map, p, k, "jou", pl); });
+      ppl.forEach(r => { const p = diffPerson(r[0]); if (p) dput(map, p, k, "jou", { ...pl, night: r[14] === "夜", 始め: r[1] || "", 終わり: r[2] || "" }); });
     }); });
 }
 // クロジカ（選んだ CSV）
@@ -89,11 +93,13 @@ async function diffCalc(m) {
   map.forEach(e => {
     if (isGone(e.name, m)) return;
     e.diff = {};
+    // 日報の行が1つも無い日：違いではなく「まだない」（クロジカにだけある日は、作る元が無いので違いのまま）
+    e.none = !e.app.size && !!((e.hai && e.hai.size) || (e.jou && e.jou.size));
     if (ctx.haiDays.has(e.k)) { const h = e.hai || new Map(); if (!dsame(e.app, h) && !(!e.app.size && h.size === 1 && h.has(rest))) e.diff.hai = true; if (!e.hai) e.hai = h; }
     const sites = ctx.jouSites[e.k];
     if (sites) { e.jouAt = sites; const j = e.jou || new Map(); if ([...sites].some(s => e.app.has(s) !== j.has(s))) e.diff.jou = true; if (!e.jou && [...sites].some(s => e.app.has(s))) e.jou = j; }
     if (e.kuro && !dsame(e.app, e.kuro)) e.diff.kuro = true;
-    if (!Object.keys(e.diff).length) return;
+    if (!e.none && !Object.keys(e.diff).length) return;
     e.fp = JSON.stringify(["app", "hai", "jou", "kuro"].map(s => e[s] ? [...e[s].keys()].sort() : null));
     e.done = D[e.id] && D[e.id].中身 === e.fp ? D[e.id] : null;
     out.push(e);
@@ -104,7 +110,10 @@ async function diffCalc(m) {
 async function diffBadge(force) {
   if (DEMO && !window.HAICHI_DEMO) return;
   const m = monthOf(S.day), b = () => $("cDiff");
-  const show = () => { const el = b(); if (!el || !DIFF.list || DIFF.m !== m) return; const n = DIFF.list.filter(e => !e.done).length; el.hidden = !n; el.textContent = `⚠ 他の記録と違う ${n}件`; };
+  const show = () => { const el = b(); if (!el || !DIFF.list || DIFF.m !== m) return; const n = DIFF.list.filter(e => !e.done && !e.none).length; el.hidden = !n; el.textContent = `⚠ 他の記録と違う ${n}件`;
+    let mk = $("cMake"); if (!mk) { mk = document.createElement("button"); mk.type = "button"; mk.id = "cMake"; mk.className = "warnb"; mk.style.cssText = "background:#eaf2fb;border-color:#9bbde0;color:#1f4e79"; mk.title = "日報がまだ書かれていない人・日。配置表から日報を作れます"; mk.onclick = () => makeOpen().catch(e => toast("読めませんでした：" + e.message, 8000)); el.after(mk); }
+    const z = DIFF.list.filter(e => e.none && !e.done).length; mk.hidden = !z; mk.textContent = `日報がまだない ${z}件 → 配置表から作る`;
+    if (S.view === "cal") fitCal(); };
   if (DIFF.m === m && DIFF.list && !force) { show(); return; }
   if (DIFF.busy === m) return;
   DIFF.busy = m;
@@ -128,6 +137,46 @@ function diffOpen() {
   const B = $("dlgBody");
   B.querySelectorAll("[data-fix]").forEach(el => el.onclick = () => { const [i, s] = el.dataset.fix.split("|"); diffFix(L[+i], s).catch(e => toast("直せませんでした：" + e.message, 8000)); });
   B.querySelectorAll("[data-ok]").forEach(el => el.onclick = () => diffKeep(L[+el.dataset.ok]).catch(e => toast("残せませんでした：" + e.message, 8000)));
+}
+/* ---------- 日報がまだない日を、配置確定から作る（2026-12-30 ユーザー） ----------
+   ・入れるのは、その人のその日に日報の行が1つも無い所だけ（imp.js の「アプリの予定を優先」。書いてあるものは変えない）。もう一度押しても重ならない
+   ・行の作り方は「配置表から取り込む」（haichi.js haiItems）と同じ。詳細日報に別の現場で名前があれば、書いた日報の方（詳細日報）に合わせる。休みの欄の人は「休み」 */
+async function makeItems(m, list) {
+  const last = dayAdd(dayAdd(m + "-28", 4).slice(0, 8) + "01", -1), t = todayKey();
+  const H = { from: m + "-01", to: last < t ? last : t, hon: true, years: {}, map: null };
+  await haiLoad(H); haiBuild(H);
+  const by = new Map(); haiItems(H).forEach(it => { if (haiDay(H, it.k).plan) return; const id = nk(it.owner) + "|" + it.k; if (!by.has(id)) by.set(id, []); by.get(id).push(it); });
+  const out = [], none = [];
+  list.forEach(e => {
+    const L = by.get(nk(e.name) + "|" + e.k) || [], jou = e.jou && e.jou.size ? e.jou : null;
+    if (L.length && !(jou && !(e.hai && [...jou.keys()].every(x => e.hai.has(x))))) { L.forEach(it => out.push({ ...it, src: "配置表" })); return; }
+    const M = jou || e.hai; if (!M || !M.size) { none.push(e); return; }
+    M.forEach((pl, key) => { const off = pl.label === REST;
+      out.push({ ...haiRow(e.k, pl.label, pl.code, pl.night, pl.work, false, [], e.name, `check:${e.k}|${key}`, off ? { 終日: true, 始め: "", 終わり: "" } : pl.始め ? { 始め: pl.始め, 終わり: pl.終わり } : null), src: jou ? "詳細日報" : "配置表" }); });
+  });
+  return { items: out.sort((a, b) => a.k.localeCompare(b.k)), none, unknown: [...H.map.values()].filter(x => x.how !== "一致") };
+}
+async function makeOpen() {
+  const m = DIFF.m, head = `<div class="dh"><h2>日報がまだない日（${+m.slice(0, 4)}年${+m.slice(5)}月）</h2><button type="button" data-close aria-label="閉じる">×</button></div>`;
+  dlg(head + `<p class="pinfo">配置表を読んでいます…</p>`, "wide keep");
+  const list = (DIFF.list || []).filter(e => e.none && !e.done), { items, none, unknown } = await makeItems(m, list);
+  if (DIFF.m !== m) return;
+  const ppl = new Set(items.map(i => nk(i.owner))).size, guess = new Map(unknown.map(x => [x.v, x]));
+  dlg(head + `<p class="pinfo">配置表には出ているのに、日報がまだ1つも書かれていない人・日です。押すと、配置確定の現場・作業内容・同じ現場の人で日報を作ります。<b>すでに書いてある日報は変えません。</b>時間は昼勤 8:00〜17:00・夜勤 21:00〜5:00 で入ります（あとで直せます）。</p>
+    ${DIFF.err.length ? `<p class="ng">${esc(DIFF.err.join("／"))}</p>` : ""}
+    ${unknown.length ? `<p class="ng">現場一覧の名前とぴったり合わない現場があります：${unknown.map(x => `${esc(x.raw)}${x.v !== x.raw ? " → " + esc(x.v) : "（一覧にない）"}`).join("、")}　<button type="button" id="mkFix">現場名を直してから取り込む</button></p>` : ""}
+    ${none.length ? `<p class="pinfo">${none.length}件は、作る元が読めないので入りません。</p>` : ""}
+    <div class="gwrap kuro-wrap"><table class="list askt"><tr><th>日</th><th>人</th><th>現場</th><th>作業内容</th><th>元</th></tr>
+    ${items.map(({ k, owner, r, src }) => `<tr><td>${+k.slice(5, 7)}/${+k.slice(8)}(${WD[dow(k)]})</td><td>${esc(owner)}</td><td class="${guess.has(r.行先) ? "ng" : ""}">${esc(titleOf(r))}${r.区分 === "夜" ? "（夜）" : ""}</td><td>${esc(workLines(r).map(l => l.報告).filter(Boolean).join(" "))}</td><td>${src}</td></tr>`).join("") || `<tr><td colspan="5">ありません。</td></tr>`}</table></div>
+    <div class="btns"><span style="flex:1"></span><button type="button" data-close>閉じる</button><button type="button" class="pri" id="kGo"${items.length ? "" : " disabled"}>${items.length}件の日報を作る（${ppl}人）</button></div>`, "wide keep");
+  if ($("mkFix")) $("mkFix").onclick = () => { haichiOpen(); HAI.from = m + "-01"; HAI.to = dayAdd(dayAdd(m + "-28", 4).slice(0, 8) + "01", -1); if (HAI.to > todayKey()) HAI.to = todayKey(); haiDraw(); haiRead(); };
+  $("kGo").onclick = async () => {
+    $("kGo").disabled = true;
+    try {
+      const st = await importItems(items, { srcs: ["haichi", "check"], pol: {}, label: "配置表", prog: impProg });
+      DIFF.H = { years: {} }; await diffBadge(true); render(); importDone(st);
+    } catch (e) { toast("途中で止まりました。もう一度押すと、残りだけ入ります：" + e.message, 10000); await diffBadge(true).catch(() => { }); makeOpen().catch(() => { }); }
+  };
 }
 async function diffPickKuro() {
   const files = await kuroFolder(); if (!files || !files.length) return;
@@ -161,13 +210,14 @@ async function diffFix(e, src) {
   toast("直しました");
   await diffBadge(true); diffOpen(); render();
 }
-async function diffKeep(e) {
+async function diffKeep(L) {
+  L = [].concat(L);
   for (let tries = 0; ; tries++) {
     const cur = await nippouStore.get(DONE_FILE), doc = cur ? cur.data : { 形式: "工事日報の確認済みの違い", 版: 1, 済: {} };
-    doc.済[e.id] = { だれ: S.me.name, いつ: nowStr(), 中身: e.fp };
+    L.forEach(e => { doc.済[e.id] = { だれ: S.me.name, いつ: nowStr(), 中身: e.fp }; });
     try { await nippouStore.put(DONE_FILE, doc, cur ? cur.eTag : null); break; }
     catch (x) { if ((x.status !== 412 && x.status !== 409) || tries >= 4) throw x; }
   }
-  e.done = { だれ: S.me.name, 中身: e.fp };
+  L.forEach(e => { e.done = { だれ: S.me.name, 中身: e.fp }; });
   diffOpen(); diffBadge();
 }

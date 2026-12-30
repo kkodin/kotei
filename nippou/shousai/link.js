@@ -144,9 +144,12 @@ function linkPut(key, r, cells) {
 
 /* ---------- 工事日報 → 詳細日報 ---------- */
 const sameSite = (s, r) => (s.コード && r.コード ? String(s.コード) === String(r.コード) : siteScore(s, r.行先) === 3);
+const oldPick = (s, k) => { const E = LK.entry; return !!(E && E.rid && E.site === s.id && E.k === k && !day()); };
 async function linkPull(s, k) {
   const docs = await nippouDocs(k.slice(0, 7));
   if (site() !== s || UI.day !== k || RO || !canEdit() || busyEditing()) return;   // 見るだけのときは黙って入れない
+  // LINK_FROM より前の日：工事日報で押した行から開いて、まだ日報が無いときだけ、その行を入れる（2026-12-30。前に書いた日報は変えない）
+  const old = k < LINK_FROM; if (old && !oldPick(s, k)) return;
   const got = [];
   // 工事日報で押した行：その日の日報がまだ無いときだけ、取り込んだ行（配置表など）でも入れる。同じ現場の人（行.同行）も作業員に
   let pickHon = false;   // 押した行が「本社（現場名）」：この現場の日報に（本社）✓ を付ける（2026-11-21）
@@ -158,6 +161,7 @@ async function linkPull(s, k) {
     if (isHonPart(s) && nk(doc.名前) !== nk(s.書き手)) return;   // 本社は記入者ごと：ほかの人が工事日報に書いた本社の分は入れない（2026-12-25）
     const picked = E && r.id === E.rid; if (picked && r.行先 === "本社") pickHon = true;
     // 押した行は、名前が詳細日報の現場名とちがっても（阿久和南道路改良 ↔ 正式名の 造成工事。2026-11-21）この現場の行（開くときに現場を決めた行なので）
+    if (old && !picked) return;
     if (!r.行先 || !(picked || sameSite(s, r)) || r.詳細 || r.書式 || (!picked && /^(jouyou|haichi):/.test(String(r.取込 || "")))) return;   // 書式のある行は、この用紙で書いた日報そのもの
     const h = parseInt(String(r.始め || "").split(":")[0], 10), sh = r.区分 === "夜" || (!r.区分 && (h >= 17 || h < 5)) ? "夜" : "昼";
     const rep = r.人 || [], who = [...(r.本人 !== false && doc.名前 ? [doc.名前] : []), ...(rep.length ? rep : ((r.予定 || {}).人 || [])), ...(picked ? r.同行 || [] : [])];
@@ -485,7 +489,7 @@ function linkPaint(force) {
   linkPaintKikai(); linkEntryNote();
   const tk = ++LK.chk; if (s) linkCheck(s, k, tk).catch(e => console.warn(e)); else $("chkBar").innerHTML = "";
   clearTimeout(LK.timer);
-  if (!s || !signedIn() || k < LINK_FROM) return;
+  if (!s || !signedIn() || (k < LINK_FROM && !oldPick(s, k))) return;
   const key = s.id + "|" + k, fresh = key !== LK.key;
   LK.timer = setTimeout(async () => {
     if (loadHold() || site() !== s || UI.day !== k || RO || !canEdit() || busyEditing() || LK.busy) return;
