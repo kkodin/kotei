@@ -3,8 +3,8 @@
    ・工事日報 → 詳細日報：開いている日に、工事日報に手で書いた行（配置表から取り込んだ行は入れない）の人・外注・作業・機械を入れる。
      一度入れたものは 日.連携 に覚える（詳細日報で消したものを、また入れない）。LINK_FROM より前の日はつながない（前の日報は変えない）。
    ・詳細日報 → 工事日報：工事日報の側が読むときに重ねる（工事日報の link.js）。
-   ・機械の予定：自社機械稼働表のこの日・この現場の予約を見せ、記入者が「使った」「使わなかった」を確定する。
-   ・自社機械稼働表へ：所有者が自社の使用機材は予約に入れる（続いている予約は延ばす）。「使わなかった」は 未使用 に入れる。
+   ・機械の予定：自社機械稼働表のこの日・この現場の予約を知らせ、窓で「使った」「使わなかった」「予定になかったが使った」を選んで使用機材へ入れる（2026-12-30）。
+   ・自社機械稼働表へ：窓で「反映する」を選んだときだけ書く（続いている予約は延ばす。「使わなかった」は 未使用 に入れる）。黙っては書かない。
    ・確かめ：配置表・前の日・機械の予定とくらべ、前の日のコピーのまま・人や機械のちがいを上に出す。「確認した」で消える（中身が変わるとまた出す）。 */
 "use strict";
 const LINK_FROM = "2026-11-01";
@@ -122,12 +122,15 @@ function kikaiSiteNames(s, doc) {
   const g = (doc.現場 || []).filter(x => s.コード && x.コード && String(x.コード) === String(s.コード)).map(x => x.名前);
   return [...g, s.略称, s.名前].filter(Boolean).map(nk);
 }
-// この日・この現場の予約（使わなかった日も見せる）
+// この日・この現場の予約（使わなかった日も見せる）。同じ機械でも昼と夜は別。on＝使う日（使わなかった が付いていない）
 function kikaiPlans(s, k, doc) {
   const names = kikaiSiteNames(s, doc), ms = doc.機械 || [], out = [];
   (doc.予約 || []).forEach(y => {
-    if (y.状態 === "仮" || !names.includes(nk(y.現場)) || !(kikaiWorks(y, k) || (y.未使用 || []).includes(k))) return;
-    const m = ms.find(x => x.id === y.機械); if (m && !out.some(o => o.m.id === m.id)) out.push({ y, m });
+    const on = kikaiWorks(y, k), q = Number(y.台数) || 1;
+    if (y.状態 === "仮" || !names.includes(nk(y.現場)) || !(on || (k >= y.開始 && k <= y.終了 && (y.未使用 || []).includes(k)))) return;
+    const m = ms.find(x => x.id === y.機械); if (!m) return;
+    const o = out.find(v => v.m.id === m.id && kkSh(v.y) === kkSh(y));
+    if (!o) out.push({ y, m, on, qty: q }); else if (on) { o.qty = o.on ? o.qty + q : q; o.on = true; }
   });
   return out;
 }
@@ -189,57 +192,175 @@ async function linkPull(s, k) {
   if (n) toast(`工事日報に書いてある分を ${n}件 入れました`, 4000);
 }
 
-/* ---------- 自社機械稼働表へ（所有者が自社の使用機材・使わなかった機械） ---------- */
-async function kikaiPush(s, k) {
-  const d = s.日[k]; if (!d) return;
-  const first = await kikaiDoc(); if (!first) return;
-  const ms = (first.機械 || []).filter(m => !m.使わない), find = r => { const L = ms.filter(m => nk(m.名前) === nk(r[5])), e = L.find(m => nk(m.規格 || "") === nk(r[6] || "")); return e || (L.length === 1 ? L[0] : null); };
-  const used = [];
-  (d.下 || []).forEach(r => { if (!r || !r[5] || !(Number(r[7]) > 0) || r[13] !== SELF) return; const m = find(r); if (m && !used.some(u => u.m.id === m.id)) used.push({ m, sh: shiftOf(r, s) }); });
-  const unused = d.未使用機材 || [], sig = JSON.stringify([used.map(u => u.m.id + u.sh).sort(), [...unused].sort()]);
-  if (d.稼働 === sig || (!used.length && !unused.length && !d.稼働)) return;
-  const ids = used.map(() => "n" + uid());
+/* ---------- 機械の予定の確認（2026-12-30 ユーザー：予定があることを知らせ、窓で 使った・使わなかった・予定になかったが使った を選んで使用機材へ。
+   稼働表の予定とちがう分を稼働表へ反映するかどうかも、使う人が窓で決める） ----------
+   ・前は所有者が自社の使用機材を黙って稼働表の予約に入れていた（kikaiPush）。やめて、窓の「決める」で「反映する」を選んだときだけ書く。
+   ・日.機械確認 ＝ { 行:[{ id, 名, 区分, 使用, 予定 }], 反映:true／false／null（ちがいなし）, 反映済, 者, 日時 }。日.未使用機材 ＝ 使わなかった機械の id（前と同じ） */
+const kkSh = y => y.区分 === "夜" ? "夜" : "昼";
+// 使用機材の行 → 稼働表の機械（所有者が他社の行は見ない。規格が同じもの、無ければ名前が1つに決まるとき）
+function kkMach(r, ms) {
+  if (!r || !r[5] || (r[13] && r[13] !== SELF)) return null;
+  const A = ms.filter(m => nk(m.名前) === nk(r[5])), e = A.find(m => nk(m.規格 || "") === nk(r[6] || ""));
+  return e || (A.length === 1 && !r[6] ? A[0] : null);
+}
+// 予定の機械と、日報に書いてある予定外の自社機械
+function kkItems(s, k, doc, d) {
+  const ms = doc.機械 || [], rec = ((d && d.機械確認) || {}).行 || [], ans = (id, sh) => rec.find(x => x.id === id && x.区分 === sh);
+  const rows = ((d && d.下) || []).map((r, i) => ({ r, i, m: kkMach(r, ms) })).filter(x => x.m), out = [];
+  kikaiPlans(s, k, doc).forEach(p => out.push({ m: p.m, sh: kkSh(p.y), plan: true, off: !p.on, qty: p.qty, row: null }));
+  const claim = (it, f) => { if (it.row != null) return; const i = rows.findIndex(x => x.m.id === it.m.id && f(x)); if (i >= 0) { it.row = rows[i].i; it.qty = Number(rows[i].r[7]) || it.qty; rows.splice(i, 1); } };
+  out.forEach(it => claim(it, x => shiftOf(x.r, s) === it.sh));
+  out.forEach(it => { const a = ans(it.m.id, it.sh); if (!(it.off || (a && !a.使用))) claim(it, () => true); });
+  out.forEach(it => { const a = ans(it.m.id, it.sh); it.ans = a || null; it.use = it.row != null ? true : it.off || (a && !a.使用) ? false : null; });
+  rows.forEach(x => {
+    const taken = sh => out.some(o => o.m.id === x.m.id && o.sh === sh), a = rec.find(v => v.id === x.m.id && v.使用 && !taken(v.区分)), sh = a ? a.区分 : shiftOf(x.r, s);
+    out.push({ m: x.m, sh, plan: false, off: false, qty: Number(x.r[7]) || 1, row: x.i, use: true, ans: a || null });
+  });
+  return out;
+}
+// まだ決めていないもの（予定なのに答えていない・使わないと答えたのに行がある・予定に無い自社の機械が書いてある）
+const kkLeft = items => items.filter(it => it.plan ? it.use === null || (it.row != null && (it.off || (it.ans && !it.ans.使用))) : !it.ans);
+const kkName = it => kikaiName(it.m) + "（" + it.sh + "）";
+// 稼働表の予定とちがうところ
+const kkDiff = items => items.map(it => ({ it, t: !it.plan ? (it.use ? "この日の予約を足す" : "") : it.use === true && it.off ? "「使わなかった」を取り消して、使った日にする" : it.use === false && !it.off ? "この日を「使わなかった」にする" : "" })).filter(x => x.t);
+// 稼働表へ書く（ほかの人と重なったら読み直してかけ直す）。直した数を返す
+async function kikaiReflect(s, k, items) {
+  const ids = items.map(() => "n" + uid());
   const fn = doc => {
     const R = doc.予約 ||= [], names = kikaiSiteNames(s, doc), gen = (doc.現場 || []).find(x => names.includes(nk(x.名前))), place = gen ? gen.名前 : s.略称 || s.名前;
-    const here = (id, sh) => R.filter(y => y.機械 === id && names.includes(nk(y.現場)) && (!sh || (y.区分 || "昼") === sh));
     let n = 0;
-    used.forEach((u, i) => {
-      const hs = here(u.m.id, u.sh), cov = hs.find(y => y.開始 <= k && y.終了 >= k);
-      if (cov) {
-        if (kikaiWorks(cov, k)) return;
-        cov.未使用 = (cov.未使用 || []).filter(x => x !== k); cov.休み = (cov.休み || []).filter(x => x !== k);
-        if (!kikaiWorks(cov, k)) (cov.出勤 ||= []).push(k);
-        cov.更新 = now(); n++; return;
+    items.forEach((it, i) => {
+      const hs = R.filter(y => y.機械 === it.m.id && y.状態 !== "仮" && names.includes(nk(y.現場)) && kkSh(y) === it.sh), cov = hs.filter(y => y.開始 <= k && y.終了 >= k);
+      if (!it.use) { cov.forEach(y => { if (kikaiWorks(y, k)) { (y.未使用 ||= []).push(k); y.出勤 = (y.出勤 || []).filter(x => x !== k); y.更新 = now(); n++; } }); return; }
+      if (cov.some(y => kikaiWorks(y, k))) return;
+      if (cov.length) {
+        const y = cov.find(v => (v.未使用 || []).includes(k)) || cov[0];
+        y.未使用 = (y.未使用 || []).filter(x => x !== k); y.休み = (y.休み || []).filter(x => x !== k);
+        if (!kikaiWorks(y, k)) (y.出勤 ||= []).push(k);
+        y.更新 = now(); n++; return;
       }
-      const prev = hs.filter(y => y.終了 < k && y.終了 >= addD(k, -4)).find(y => { for (let t = addD(y.終了, 1); t < k; t = addD(t, 1)) if (kikaiWorks({ ...y, 終了: "9999-12-31" }, t)) return false; return true; });
+      // 前の予約が続いている（あいだが使わない日だけ・4日まで・同じ台数）→ 延ばす
+      const prev = hs.filter(y => y.終了 < k && y.終了 >= addD(k, -4) && (Number(y.台数) || 1) === it.qty).find(y => { for (let t = addD(y.終了, 1); t < k; t = addD(t, 1)) if (kikaiWorks({ ...y, 終了: "9999-12-31" }, t)) return false; return true; });
       if (prev) { prev.終了 = k; if (!kikaiWorks(prev, k)) (prev.出勤 ||= []).push(k); prev.更新 = now(); n++; return; }
-      const w = wd(k);
-      R.push({ id: ids[i], 機械: u.m.id, 区分: u.sh, 現場: place, 開始: k, 終了: k, 土: w === 6 && !jpHolidays(+k.slice(0, 4))[k], 日: w === 0 && !jpHolidays(+k.slice(0, 4))[k], 祝: !!jpHolidays(+k.slice(0, 4))[k], 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `詳細日報から（${ME.名前 || ""}）`, 更新: now() });
+      const w = wd(k), hol = !!jpHolidays(+k.slice(0, 4))[k];
+      R.push({ id: ids[i], 機械: it.m.id, 区分: it.sh, 現場: place, 開始: k, 終了: k, 土: w === 6 && !hol, 日: w === 0 && !hol, 祝: hol, 日祝: false, 休み: [], 出勤: [], 未使用: [], 状態: "確定", メモ: `詳細日報から（${ME.名前 || ""}）`, 更新: now(), ...(it.qty > 1 ? { 台数: it.qty } : {}) });
       n++;
     });
-    unused.forEach(id => { const cov = here(id).find(y => y.開始 <= k && y.終了 >= k); if (cov && !(cov.未使用 || []).includes(k)) { (cov.未使用 ||= []).push(k); cov.更新 = now(); n++; } });
     return n;
   };
   for (let i = 0; i < 5; i++) {
-    const cur = await kikaiRead(); if (!cur) return;
+    const cur = await kikaiRead(); if (!cur) throw new Error("稼働データが見つかりません");
     const n = fn(cur.doc);
-    try {
-      if (n) await kikaiWrite(cur.doc, cur.eTag);
-      LK.kk = { t: Date.now(), doc: cur.doc }; d.稼働 = sig; save();
-      if (n) toast("自社機械稼働表の予約も直しました"); linkPaintKikai(); return;
-    } catch (e) { if (e.status !== 412 && e.status !== 409) throw e; }
+    try { if (n) await kikaiWrite(cur.doc, cur.eTag); LK.kk = null; return n; }
+    catch (e) { if (e.status !== 412 && e.status !== 409) throw e; }
   }
+  throw new Error("ほかの人と同時に書いていて保存できませんでした");
 }
 
-/* ---------- 機械の予定 ---------- */
+/* ---------- 知らせ（用紙の上）と、いまの状態の行（表の下） ---------- */
 async function linkPaintKikai() {
-  const el = $("kikaiPlan"), s = site(), k = UI.day;
-  if (!el) return;
-  if (!s || !signedIn()) { el.innerHTML = ""; return; }
+  const el = $("kikaiPlan"), top = $("kikaiNote"), s = site(), k = UI.day;
+  if (!el || !top) return;
+  const clear = () => { el.innerHTML = ""; top.innerHTML = ""; };
+  if (!s || !signedIn() || k < LINK_FROM) return clear();
   const doc = await kikaiDoc().catch(() => null);
   if (site() !== s || UI.day !== k) return;
-  const plans = doc ? kikaiPlans(s, k, doc) : [];
-  el.innerHTML = plans.length ? `<div class="secT"><b>機械の予定（自社機械稼働表）</b><span>${plans.map(p => esc(kikaiName(p.m) + "（" + (p.y.区分 || "昼") + "）")).join("・")}</span></div>` : "";
+  if (!doc) return clear();
+  const d = day(), rec = d && d.機械確認, items = kkItems(s, k, doc, d), plans = items.filter(x => x.plan);
+  if (!items.length && !(rec && rec.反映 && !rec.反映済)) return clear();
+  const left = kkLeft(items), lp = left.filter(x => x.plan), le = left.filter(x => !x.plan), fail = !!(rec && rec.反映 && !rec.反映済), ro = RO || (d && d.仮), future = k > ymd(new Date());
+  const btn = (t, c = "") => ro ? "" : `<button type="button" class="${c || "sub small"}" data-kkopen>${t}</button>`, nm = L => L.map(x => esc(kkName(x))).join("・");
+  const st = it => it.use === true ? `<span class="kkS on">✓ ${esc(kkName(it))}${it.plan ? "" : "・予定外"}</span>` : it.use === false ? `<span class="kkS no">× ${esc(kkName(it))} 使わなかった</span>` : `<span class="kkS">${esc(kkName(it))}</span>`;
+  el.innerHTML = `<div class="secT"><b>機械の予定（自社機械稼働表）</b><span class="kkL">${items.map(st).join("")}</span>${rec && rec.反映 === false ? `<span class="cnt">稼働表は変えていません</span>` : ""}${btn(left.length || !rec ? "確認" : "直す")}</div>`;
+  const msg = [];
+  if (lp.length) msg.push(`この日は機械の予定が ${plans.length}台 あります：<b>${nm(plans)}</b>。使ったかどうかを確認してください`);
+  if (le.length) msg.push(`稼働表の予定に無い自社の機械が日報にあります：<b>${nm(le)}</b>`);
+  if (fail) msg.push("前に決めた内容を、自社機械稼働表へまだ反映できていません。もう一度「確認」から決めてください");
+  top.innerHTML = msg.length && !ro && !future ? `<div class="kkW"><span>🚜 ${msg.join("<br>")}</span>${btn("確認", "kkGo")}</div>` : "";
+}
+
+/* ---------- 窓：使った機械の確認 ---------- */
+let KK = null;
+async function kkOpen() {
+  const s = site(), k = UI.day; if (!s || !canEdit()) return;
+  detailCommit();
+  let doc = null; try { doc = await kikaiDoc(true); } catch (e) { toast("自社機械稼働表を読めませんでした：" + e.message, 6000); return; }
+  if (!doc) { toast("自社機械稼働表を読めませんでした", 5000); return; }
+  if (site() !== s || UI.day !== k || $("dKiki").open) return;
+  const rec = (day() || {}).機械確認;
+  KK = { s, k, doc, items: kkItems(s, k, doc, day()), gone: [], ref: rec && rec.反映 != null ? rec.反映 : null };
+  kkDraw(); openDlg($("dKiki"));
+}
+// その日その機械が、ほかの現場で予約されていれば知らせる
+function kkOther(it) {
+  const names = kikaiSiteNames(KK.s, KK.doc), y = (KK.doc.予約 || []).find(v => v.機械 === it.m.id && v.状態 !== "仮" && kkSh(v) === it.sh && !names.includes(nk(v.現場)) && kikaiWorks(v, KK.k));
+  return y && !((Number(it.m.台数) || 1) > 1) ? `<small class="kkO">稼働表ではこの日「${esc(y.現場)}」に予約があります</small>` : "";
+}
+const kkSay = t => { $("kkMsg").textContent = t; if (t) $("kkMsg").scrollIntoView({ block: "nearest" }); };   // 知らせは窓の中に（画面の下の知らせは窓の後ろで見えにくい）
+function kkDraw() {
+  kkSay("");
+  const I = KK.items, q = i => `<label class="kkQ">数量 <input type="text" inputmode="numeric" data-kkq="${i}" value="${I[i].qty}"></label>`;
+  const P = I.map((it, i) => ({ it, i })).filter(x => x.it.plan), X = I.map((it, i) => ({ it, i })).filter(x => !x.it.plan);
+  $("kkHead").textContent = `${jpDate(KK.k)}　${KK.s.略称 || KK.s.名前}`;
+  $("kkPlan").innerHTML = P.map(({ it, i }) => `<div class="kkR"><div class="kkN">${esc(kikaiName(it.m))}<small>${it.sh}</small>${it.use ? kkOther(it) : ""}</div>${it.use ? q(i) : ""}<span class="kkB"><button type="button" class="sub" data-kku="${i}" aria-pressed="${it.use === true}">使った</button><button type="button" class="sub" data-kkn="${i}" aria-pressed="${it.use === false}">使わなかった</button></span></div>`).join("") || `<p class="note">この日の予定はありません。</p>`;
+  $("kkExtra").innerHTML = X.map(({ it, i }) => `<div class="kkR"><div class="kkN">${esc(kikaiName(it.m))}<small>${it.sh}</small>${kkOther(it)}</div>${q(i)}<button type="button" class="sub" data-kkx="${i}">外す</button></div>`).join("");
+  // 足す機械：稼働表の自社機械（分類ごと）
+  const sel = $("kkAdd"), v0 = sel.value, G = new Map();
+  (KK.doc.機械 || []).filter(m => !m.使わない).forEach(m => { const g = m.分類 || "そのほか"; if (!G.has(g)) G.set(g, []); G.get(g).push(m); });
+  sel.innerHTML = `<option value="">機械を選ぶ</option>` + [...G].map(([g, L]) => `<optgroup label="${esc(g)}">${L.map(m => `<option value="${esc(m.id)}">${esc(kikaiName(m))}</option>`).join("")}</optgroup>`).join("");
+  sel.value = v0; if (sel.selectedIndex < 0) sel.value = "";
+  const D = kkDiff(I);
+  $("kkRef").innerHTML = D.length ? `<h4>稼働表の予定とちがうところ</h4><ul>${D.map(x => `<li><b>${esc(kkName(x.it))}</b>：${x.t}</li>`).join("")}</ul><p class="kkAsk">上の内容を自社機械稼働表へ反映しますか？</p><span class="kkB"><button type="button" class="sub" data-kkr="1" aria-pressed="${KK.ref === true}">反映する</button><button type="button" class="sub" data-kkr="0" aria-pressed="${KK.ref === false}">反映しない（日報だけ）</button></span>`
+    : `<p class="note">${I.some(x => x.use === null) ? "使ったかどうかを選ぶと、稼働表の予定とのちがいがここに出ます。" : "稼働表の予定とちがうところはありません。"}</p>`;
+}
+$("dKiki").addEventListener("input", e => { const q = e.target.closest("[data-kkq]"); if (!q) return; const v = Number(han(q.value).replace(/[^\d.]/g, "")); KK.items[+q.dataset.kkq].qty = v > 0 ? v : 1; });
+$("dKiki").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !KK) return; const ds = b.dataset;
+  if (ds.kku != null) { KK.items[+ds.kku].use = true; kkDraw(); }
+  else if (ds.kkn != null) { KK.items[+ds.kkn].use = false; kkDraw(); }
+  else if (ds.kkx != null) { const [it] = KK.items.splice(+ds.kkx, 1); if (it.row != null) KK.gone.push(it.row); kkDraw(); }
+  else if (ds.kkr != null) { KK.ref = ds.kkr === "1"; kkDraw(); }
+  else if (b.id === "kkPut") {
+    const m = (KK.doc.機械 || []).find(x => x.id === $("kkAdd").value), sh = $("kkSh").value; if (!m) { kkSay("足す機械を選んでください"); return; }
+    const same = KK.items.find(x => x.m.id === m.id && x.sh === sh);
+    let say = "";
+    if (same) { if (same.plan) { same.use = true; say = "予定に入っている機械なので「使った」にしました"; } else say = "もう入っています"; }
+    else KK.items.push({ m, sh, plan: false, off: false, qty: 1, row: null, use: true, ans: null });
+    $("kkAdd").value = ""; kkDraw(); if (say) kkSay(say);
+  }
+  else if (b.id === "kkOk") kkApply();
+});
+document.addEventListener("click", e => { if (e.target.closest("[data-kkopen]")) kkOpen(); });
+function kkApply() {
+  const { s, k, items } = KK, un = items.filter(x => x.use === null), D = kkDiff(items);
+  if (un.length) { kkSay(`「使った」「使わなかった」を選んでください：${un.map(kkName).join("、")}`); return; }
+  if (D.length && KK.ref === null) { kkSay("稼働表へ反映するかどうかを選んでください"); return; }
+  if (site() !== s || UI.day !== k || !canEdit()) { closeDlg($("dKiki")); return; }
+  // 窓を開いている間に共有の読み直しで行が動いていたら、入れずに開き直してもらう
+  const same = (r, m) => { const x = kkMach(((day() || {}).下 || [])[r], KK.doc.機械 || []); return x && (!m || x.id === m.id); };
+  if (items.some(it => it.row != null && !same(it.row, it.m)) || KK.gone.some(r => !same(r))) { closeDlg($("dKiki")); toast("開いている間に日報の使用機材が変わりました。もう一度「確認」を押してください", 6000); return; }
+  pushUndo();
+  const d = ensureDay(), A = d.下 ||= [], at = r => { while (A.length <= r) A.push(Array(16).fill("")); while (A[r].length < 16) A[r].push(""); return A[r]; };
+  const wipe = r => { const x = at(r); [5, 6, 7, 13].forEach(c => x[c] = ""); };
+  KK.gone.forEach(wipe); items.forEach(it => { if (!it.use && it.row != null) wipe(it.row); });
+  const free = r => !A[r] || [5, 6, 7, 13].every(c => A[r][c] === "" || A[r][c] == null);
+  items.filter(it => it.use).forEach(it => {
+    if (it.row != null) { const x = at(it.row); x[7] = String(it.qty); if (!x[13]) x[13] = SELF; return; }
+    // 同じ昼夜の人の行を先に、無ければ空いている行へ
+    let r = A.findIndex((x, i) => x && x[0] && free(i) && shiftOf(x, s) === it.sh); if (r < 0) { r = 0; while (!free(r)) r++; }
+    const x = at(r); x[5] = it.m.名前; x[6] = it.m.規格 || ""; x[13] = SELF; x[7] = String(it.qty); rememberKizai(s, x);
+  });
+  { const n = Math.ceil(A.length / PG.dn); if (n > detailGridPageCount(d)) d.頁 = n; }
+  const no = items.filter(it => !it.use), ref = D.length ? KK.ref : null;
+  d.未使用機材 = [...new Set(no.map(it => it.m.id).filter(id => !items.some(x => x.use && x.m.id === id)))];
+  d.機械確認 = { 行: items.map(it => ({ id: it.m.id, 名: kikaiName(it.m), 区分: it.sh, 使用: it.use, 予定: it.plan })), 反映: ref, 反映済: false, 者: ME.名前 || "", 日時: now() };
+  tidy(d); d.更新 = now(); save(); closeDlg($("dKiki")); refreshSheet();
+  if (ref !== true) { toast(ref === false ? "使用機材に反映しました（稼働表は変えていません）" : "使用機材に反映しました", 4000); return; }
+  const stamp = d.機械確認.日時;
+  kikaiReflect(s, k, D.map(x => x.it)).then(n => {
+    const c = (s.日[k] || {}).機械確認; if (c && c.日時 === stamp) { c.反映済 = true; s.日[k].更新 = now(); save(); }
+    toast(n ? "使用機材と自社機械稼働表に反映しました" : "使用機材に反映しました（稼働表はもう同じ内容でした）", 4000); linkPaintKikai();
+  }).catch(e => { toast("使用機材には入れましたが、自社機械稼働表には書けませんでした：" + e.message, 8000); linkPaintKikai(); });
 }
 
 /* ---------- 確かめ（前の日のコピーのまま・配置表とのちがい） ---------- */
@@ -373,7 +494,7 @@ function linkPaint(force) {
     // 読み直しは何度も走る（readOk はそのたびに false に戻る）ので、一度読み終わったかで見る（2026-11-21：読み直しと重なって入らなかった）
     if (signedIn() && !DEMO && typeof WS !== "undefined" && !WS.readOnce) return;
     LK.busy = true;
-    try { if (fresh || force) { LK.key = key; await linkPull(s, k); } await kikaiPush(s, k); }
+    try { if (fresh || force) { LK.key = key; await linkPull(s, k); } }
     catch (e) { console.warn("工事日報・稼働表とつなげませんでした", e); }
     LK.busy = false;
   }, fresh ? 300 : 2000);

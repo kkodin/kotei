@@ -1000,6 +1000,7 @@ function buildSheet() {
           <td><span class="tmp"><input id="hTmp" type="text" inputmode="decimal" autocomplete="off" title="気温（数字だけ。マイナスと小数点も可）">℃</span></td></tr>
     </table>
     <div id="tanList" class="clist" hidden></div>
+    <div id="kikaiNote"></div>
     <div id="chkBar"></div>
     <div class="mid">
       <div class="left sec" data-key="up">
