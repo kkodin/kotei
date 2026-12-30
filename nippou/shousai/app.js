@@ -183,7 +183,10 @@ function normalize(kind, v) {
 // 残業時間（時間）＝ 定時の終業より遅い分＋定時の始業より早い分。夜をまたぐ終業は＋24時間
 // 行の昼夜（空なら現場の勤務。夜の現場は夜、ほかは昼）
 const shiftOf = (r, s = site()) => (r && r[14]) || (s && s.勤務 === "夜" ? "夜" : "昼");
-const teiji = (s, sh) => sh === "夜" ? [s.夜始業, s.夜終業] : [s.始業, s.終業];
+// 夜の定時は 21:00〜5:00。12/2 より前に作った現場には前の既定 21:00〜6:00 が保存されたまま残っているので、5:00 と読む（2026-12-30 ユーザー）。
+// 保存してある値は書き換えない（前の版を開いている端末と書き合わないように）。設定で決め直した現場（夜定時確）はその時刻のまま
+const nightEnd = s => s.夜始業 === "21:00" && s.夜終業 === "6:00" && !s.夜定時確 ? "5:00" : s.夜終業;
+const teiji = (s, sh) => sh === "夜" ? [s.夜始業, nightEnd(s)] : [s.始業, s.終業];
 // 早出・残業（分）。夜勤（21:00〜5:00 など日をまたぐ）も、終業が始業より前なら次の日として数える
 function otParts(st, en, s = site(), sh = "昼") {
   const [ts, te] = teiji(s, sh);
@@ -772,6 +775,13 @@ function applyCells(key, ch, noCheck) {
     row[c] = isP && c === 14 ? normalize("shift", v) : key === "car" && c <= 1 ? carNorm(c, v) : key === "car" && c === 8 ? plateNorm(v) : v; touched.add(r);
     if (key === "up" && c === 2) d.人員手 = true;
   }
+  // 名前を入れた行の上の人が夜なら、昼夜と始業・終業を上の行と同じにする（2026-12-30 ユーザー）。その人が夜にもう入っているときは今までどおり
+  if (isP) for (const r of [...touched].sort((a, b) => a - b)) {
+    const row = arr[r]; if (!row || !row[0] || row[14] || !ch.some(x => x.r === r && x.c === 0)) continue;
+    const up = [...(key === "gai" ? d.下 || [] : []), ...arr.slice(0, r)].reverse().find(x => x && x[0]);
+    if (!up || shiftOf(up, s) !== "夜" || rowsOf(d).some(x => x && x !== row && x[0] && nk(x[0]) === nk(row[0]) && shiftOf(x, s) === "夜")) continue;
+    row[14] = "夜"; if (!row[1]) row[1] = up[1] || ""; if (!row[2]) row[2] = up[2] || "";
+  }
   // 同じ人を同じ日に重ねない（作業員の欄・外注の欄をまたいで。昼夜がちがえばよい）
   if (isP) for (const r of touched) {
     const row = arr[r], dup = row && row[0] && rowsOf(d).find(x => x && x !== row && x[0] && nk(x[0]) === nk(row[0]) && shiftOf(x, s) === shiftOf(row, s));
@@ -797,7 +807,7 @@ function applyCells(key, ch, noCheck) {
       if (c0.includes(14) && row[0]) {
         const other = teiji(s, shiftOf(row, s) === "夜" ? "昼" : "夜"), now2 = teiji(s, shiftOf(row, s));
         if (!c0.includes(1) && (!row[1] || row[1] === other[0])) row[1] = now2[0];
-        if (!c0.includes(2) && (!row[2] || row[2] === other[1])) row[2] = now2[1];
+        if (!c0.includes(2) && (!row[2] || row[2] === other[1] || (other[1] === "5:00" && row[2] === "6:00"))) row[2] = now2[1];   // 6:00＝前の夜の定時で入っていた行
       }
       if (c0.includes(1) || c0.includes(2) || c0.includes(14) || (c0.includes(0) && row[0])) {
         if (!c0.includes(4)) row[4] = overtime(row[1], row[2], s, shiftOf(row, s));
@@ -1697,13 +1707,26 @@ function hoistButtons(d) {
   if (x) x.hidden = move.some(c => c.hasAttribute("data-close"));
   if (![...bar.children].some(c => !c.classList.contains("sp"))) bar.classList.add("hoisted");   // 中身に残るものが無ければ並びごと詰める（hidden は各画面が使うので触らない）
 }
+/* 表に入力しているときに開いた窓は、閉じたら同じ表の選んでいたセルへ戻す（2026-12-30 ユーザー：名前を足すか聞く窓のあと、
+   打つ所が上の「作業日報」へ行って入力を続けられない）。窓が続けて開くとき（工種 → 単価など）は、全部閉じてから戻す */
+let DLG_BACK = null;
+function dlgBack() {
+  if (!DLG_BACK || document.querySelector("dialog[open]")) return;
+  const k = DLG_BACK, h = $("g_" + k), a = document.activeElement; DLG_BACK = null;
+  if (!h || !h.offsetParent || !grids[k]) return;   // 別のタブへ移っていたら何もしない
+  if (a && a !== document.body && a.matches("input,textarea,select,[contenteditable]") && a.offsetParent) return;   // もうほかの欄に打っている
+  grids[k].focus();
+}
 function openDlg(d) {
   hoistButtons(d);
   d.classList.remove("moved"); d.style.left = d.style.top = "";
-  const a = document.activeElement; if (a && a !== document.body) a.blur();
+  const a = document.activeElement, from = Object.keys(grids).find(k => $("g_" + k) && $("g_" + k).contains(a));
+  if (from) DLG_BACK = from; else if (a && a !== document.body && !a.closest("dialog")) DLG_BACK = null;
+  if (!d._back) { d._back = true; d.addEventListener("close", dlgBack); }
+  if (a && a !== document.body) a.blur();
   d.showModal(); document.body.classList.add("modal");
 }
-function closeDlg(d) { d.close(); }
+function closeDlg(d) { d.close(); dlgBack(); }   // close の知らせは少し遅れて届くので、待たずに戻す（Esc などは知らせで戻す）
 /* 天気（2026-12-25 ユーザー：晴・雨・曇り・雪・風から複数選べて、順番も自由に）。押した順に並び、つまんで動かすか ◀▶ で入れ替える。
    日.天気 は前と同じ「晴/曇」の形（スマホ・Excel・印刷がそのまま読む。曇り は「曇」と書く） */
 const WX5 = [["晴", "晴"], ["雨", "雨"], ["曇", "曇り"], ["雪", "雪"], ["風", "風"]];
@@ -2902,7 +2925,7 @@ function renderMaster() {
       <tr><th>定時の終業</th><td><input data-sf="終業" value="${esc(s.終業)}" inputmode="numeric"></td></tr>
       <tr><th>勤務（昼・夜）</th><td><select data-sf="勤務">${["昼", "夜", "昼夜"].map(k => `<option${k === s.勤務 ? " selected" : ""}>${k}</option>`).join("")}</select></td></tr>
       <tr><th>夜の定時の始業</th><td><input data-sf="夜始業" value="${esc(s.夜始業)}" inputmode="numeric"></td></tr>
-      <tr><th>夜の定時の終業</th><td><input data-sf="夜終業" value="${esc(s.夜終業)}" inputmode="numeric"></td></tr>
+      <tr><th>夜の定時の終業</th><td><input data-sf="夜終業" value="${esc(nightEnd(s))}" inputmode="numeric"></td></tr>
       <tr><th>締め日</th><td><input data-sf="締め日" value="${esc(s.締め日)}" inputmode="numeric" title="20 → 21日〜翌月20日。0 か 31 → 月末締め"></td></tr>
       <tr><th>累計の数え方</th><td><select data-sf="累計"><option${s.累計 === "期間" ? " selected" : ""}>期間</option><option${s.累計 === "全体" ? " selected" : ""}>全体</option></select></td></tr>
       </table><p class="note">勤務：昼＝昼の現場、夜＝夜の現場、昼夜＝作業員の行の「昼夜」で昼・夜を分ける（名前を入れると昼。夜勤の人は「夜」）。夜の定時は日をまたいでよい（21:00〜5:00）。<br>残業時間＝その人の昼夜の定時の終業より遅い分＋始業より早い分（早出）。作業員の終業時間を入れると自動。<br>累計：期間＝締め期間の中で足す／全体＝この現場のはじめから足す。</p></div></div>`);
@@ -2985,7 +3008,7 @@ $("masterBody").addEventListener("change", e => {
   }
   if (dsx.gen) { DB.元請.find(x => x.id === dsx.gen).名前 = t.value.trim(); }
   else if (dsx.site) { DB.現場.find(x => x.id === dsx.site).名前 = t.value.trim(); }
-  else if (dsx.sf) { let v = t.value.trim(); if (["始業", "終業", "夜始業", "夜終業"].includes(dsx.sf)) v = normTime(v); if (dsx.sf === "締め日") v = Number(han(v)) || 0; s[dsx.sf] = v; t.value = v; }
+  else if (dsx.sf) { let v = t.value.trim(); if (["始業", "終業", "夜始業", "夜終業"].includes(dsx.sf)) v = normTime(v); if (dsx.sf === "締め日") v = Number(han(v)) || 0; if (dsx.sf === "夜始業" && !s.夜定時確) s.夜終業 = nightEnd(s); if (dsx.sf === "夜始業" || dsx.sf === "夜終業") s.夜定時確 = true; s[dsx.sf] = v; t.value = v; }
   else if (dsx.wn) s.作業員[+dsx.wn].名前 = t.value.trim();
   else if (dsx.wk) { const w = s.作業員[+dsx.wk]; w.職種 = t.value.trim(); if (w.職種) shareWorker(w, { 職種: w.職種 }); }
   else if (dsx.wc) {

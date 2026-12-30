@@ -51,10 +51,11 @@ async function siteFiles(force) {
     const r = await R.常用.get(it.name).catch(() => null); if (!r || !r.data || !r.data.現場) return;
     const s = r.data.現場;
     out[it.name] = { eTag: r.eTag, id: s.id || it.name.slice(3, -5), 名前: s.名前 || "", 略称: s.略称 || "", コード: s.コード || "", 元請名: r.data.元請名 || "",
-      勤務: s.勤務 || "昼", 始業: s.始業 || "", 終業: s.終業 || "", 夜始業: s.夜始業 || "", 夜終業: s.夜終業 || "" };
+      勤務: s.勤務 || "昼", 始業: s.始業 || "", 終業: s.終業 || "", 夜始業: s.夜始業 || "", 夜終業: s.夜終業 || "", 夜定時確: !!s.夜定時確 };
   }));
   try { localStorage.setItem(CK, JSON.stringify(out)); } catch (e) { }
-  return R.sites = Object.values(out);
+  // 夜の定時：12/2 より前の現場に残っている前の既定 21:00〜6:00 は 5:00 と読む（詳細日報の nightEnd と同じ。2026-12-30）
+  return R.sites = Object.values(out).map(s => s.夜始業 === "21:00" && s.夜終業 === "6:00" && !s.夜定時確 ? { ...s, 夜終業: "5:00" } : s);
 }
 const genbaOf = name => S.genba.find(g => sameSite(g.名前, name) || sameSite(g.正式名, name)) || null;
 // 現場名 → 詳細日報の現場。create＝無ければ 現場_<id>.json を作る（保存のときだけ）
