@@ -683,9 +683,10 @@ function canon(key, c, s = site()) {
 function checkWord(key, c, v, cn) {
   v = String(v ?? "").trim();
   if (!v || !(YCOLS[key] && YCOLS[key][c])) return { v };
+  if ((c === 12 || c === 13) && nk(v) === nk(SELF)) return v === SELF ? { v } : { v: SELF, fixed: v };   // 「株式会社」を付けて打っても自社
   if (cn.has(v)) return { v };
   const lv = loose(v);
-  const same = [...cn.entries()].filter(([w]) => loose(w) === lv).sort((a, b) => b[1] - a[1]);
+  const same = [...cn.entries()].filter(([w]) => loose(w) === lv || (c === 12 || c === 13) && nk(w) === nk(v)).sort((a, b) => b[1] - a[1]);
   if (same.length) return { v: same[0][0], fixed: v };
   const ask = [...cn.entries()].filter(([w]) => similar(v, w)).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
   return { v, ask };
@@ -718,7 +719,7 @@ function inMaster(key, c, v, s) {
   const has = list => list.some(x => loose(x) === k);
   if (key === "up" || c === 3) return has(siteKou(s));
   if (c === 0) return has(people().map(p => p.n)) || has(s.作業員.map(w => w.名前)) || !!pplOf(v);   // 共有の名簿にいる人は「足しますか」と聞かない
-  if (c === 12 || c === 13) return has(owners(s));
+  if (c === 12 || c === 13) return owners(s).some(x => nk(x) === nk(v));   // 「株式会社」のあり・なしは同じ会社
   if (c === 5) return has(MS.機械.map(m => m.名前)) || DB.現場.some(x => has(x.機材.map(m => m.名前)));
   if (c === 9) return !!itemPrice(s, ["材料", "通勤費"], v, "", "", "") || (s.単価 || []).some(p => (p.区分 === "材料" || p.区分 === "通勤費") && loose(p.名前) === k);
   return true;
@@ -866,7 +867,7 @@ function applyCells(key, ch, noCheck) {
   function inMasterBefore(x, v) { return loose(v) !== loose(x.v); }   // そろえて別の言葉になった＝もう一覧にある
   if (YQ.length) setTimeout(askYure, 50);
   else if (NQ.length) setTimeout(askNew, 50);
-  if (coNewRow && nk(coNewRow) !== nk(SELF)) coLater(coNewRow);
+  if (coNewRow) coLater(coNewRow);   // 自社も（2026-12-30 ユーザー）
 }
 // 高速・燃料：種類と往復の書き方をそろえる
 function carNorm(c, v) {
@@ -1293,6 +1294,7 @@ function openMenu(key, x, y, sel) {
     ["行の削除", "Ctrl+－", () => rowOp(key, "delete", sel.r0, sel.r1 - sel.r0 + 1)],
     ["数式と値のクリア", "Delete", () => { const ch = []; for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) if (!SECS[key][c].ro) ch.push({ r: r + pgOff(key), c: di(key, c), v: "" }); if (key === "dn") detailGridApply(ch); else applyCells(key, ch); }],
     ...(key === "up" ? [null, ["作業予定を完了報告へコピー（選んだ行）", "", () => planToDone(sel.r0 + pgOff("up"), sel.r1 + pgOff("up"))]] : [null, ["候補から選ぶ", "Alt+↓", () => grids[key].showList()]]),
+    ...(key === "dn" && (() => { const d = day(), l = d && detailGridLocation(d, sel.r0 + pgOff("dn"), 0), n = l && getCell(l.key, l.r, 0); return n && !noName(n) && sel.r0 === sel.r1; })() ? [["この人の名前をまとめて直す…", "", () => { const l = detailGridLocation(day(), sel.r0 + pgOff("dn"), 0); openNameFix(getCell(l.key, l.r, 0)); }]] : []),
     ...(key === "dn" ? [["会社ごとに入れる（会社 → 人数 → 名前）", "", () => { const d = day(), l = detailGridLocation(d, sel.r0 + pgOff("dn"), 12); openCo(d ? getCell(l.key, l.r, 12) : ""); }], ["会社ごとに並べ替える（自社を上に）", "", () => groupByCompany()]] : []),
     // 2026-12-30 ユーザー：右クリックで、この日の配置表から（作業予定・作業員の表だけ）
     ...(key === "car" ? [] : [null, ["この日の配置表から貼り付ける", "", () => { grids[key].focus(); openImport(true); }]])
@@ -1406,7 +1408,7 @@ function openCo(comp) {
   if (CO.comp) coFocusN();
 }
 /* 会社の欄に業者名を入れたら、人数と名前を入れる窓を開く（2026-12-30 ユーザー：業者名を入れたらフォームが開くはずが出てこなかった）。
-   外注だけ・名前がまだ無い行だけ。「足しますか」などの窓が出ているときは、それが閉じてから。窓を閉じれば、会社名だけの行がそのまま残る */
+   自社も外注も。名前がまだ無い行だけ。「足しますか」などの窓が出ているときは、それが閉じてから。窓を閉じれば、会社名だけの行がそのまま残る */
 let CO_T = 0;
 function coLater(comp) {
   const id = UI.site, x = UI.day; clearTimeout(CO_T);
@@ -2482,6 +2484,9 @@ function mergeSite(a, b) {
   const bNew = (b.設定更新 || "") > (a.設定更新 || "");
   out.作業員 = a.作業員.map(w => ({ ...w })); b.作業員.forEach(w => { const x = out.作業員.find(y => nk(y.名前) === nk(w.名前)); if (!x) out.作業員.push(w); else if (bNew) Object.assign(x, w); else { if (!x.会社 && w.会社) x.会社 = w.会社; if (!x.職種 && w.職種) x.職種 = w.職種; } });
   out.機材 = [...a.機材]; b.機材.forEach(m => { if (!out.機材.some(x => x.名前 === m.名前 && (x.規格 || "") === (m.規格 || ""))) out.機材.push(m); });
+  // まとめて直して無くした名前は、ほかの端末の古い一覧から戻さない（日報でまた使っていれば残す）
+  out.外した名 = { ...(a.外した名 || {}), ...(b.外した名 || {}) };
+  if (Object.keys(out.外した名).length) { const used = new Set([a, b].flatMap(x => Object.values(x.日).flatMap(d => rowsOf(d).map(r => r && nk(r[0]))))); out.作業員 = out.作業員.filter(w => !out.外した名[nk(w.名前)] || used.has(nk(w.名前))); }
   out.足さない = [...new Set([...(a.足さない || []), ...(b.足さない || [])])];
   out.別 = [...(a.別 || [])]; (b.別 || []).forEach(p => { if (!out.別.some(q => q.join("\u0001") === p.join("\u0001"))) out.別.push(p); });
   out.消した日 = { ...a.消した日 }; for (const [d, t] of Object.entries(b.消した日)) if (!out.消した日[d] || t > out.消した日[d]) out.消した日[d] = t;
@@ -3294,7 +3299,7 @@ function renderMaster() {
     h.push(siteKouHTML(s)); cut("skou", "この現場の工種", true);
     for (const K of PK) { h.push(priceHTML(s, K)); cut("price_" + K, "単価（" + K + "）", true); }
   }
-  if (s) h.push(`<h3 class="sh">揺らぎを見つけてそろえる（${esc(siteLabel(s))}）</h3><div class="mbox"><p class="note">作業員名・工種・使用機材・規格・材料名で、同じものらしいのに書き方がちがうもの（全角半角・空白・1字ちがい など）を探します。そろえる書き方を選ぶと、この現場の日報をまとめて直します。</p><button class="sub" id="mYure">揺らぎを探す</button><div id="yureList"></div></div>`);
+  if (s) h.push(`<h3 class="sh">揺らぎを見つけてそろえる（${esc(siteLabel(s))}）</h3><div class="mbox"><p class="note">作業員名・工種・使用機材・規格・材料名で、同じものらしいのに書き方がちがうもの（全角半角・空白・1字ちがい など）を探します。そろえる書き方を選ぶと、この現場の日報をまとめて直します。</p><button class="sub" id="mYure">揺らぎを探す</button><div id="yureList"></div><p class="note" style="margin-top:14px">漢字ちがいなど、上で見つからない名前は、全部の現場の日報をまとめて直せます。</p><button class="sub" id="mNameFix">名前をまとめて直す</button></div>`);
   if (s) cut("yure", "揺らぎ", true);
   h.push(`<h3 class="sh">工種（職種）の一覧（全部の現場で共通）</h3><div class="mrow"><div class="mbox"><h4>工種（職種）と1日あたりの単価</h4>
     <table class="ed shoku"><tr><th></th><th>工種（職種）</th><th>昼（円/日）</th><th>夜（円/日）</th><th>残業（円/時間）</th><th></th></tr>` +
@@ -3567,6 +3572,7 @@ $("masterBody").addEventListener("click", e => {
     for (const d of Object.values(s.日)) { let ch = false; rowsOf(d).forEach(r => { if (r && r[5] && !r[13]) { const o = ownerOf(r[5], r[6], s); if (o) { while (r.length < 14) r.push(""); r[13] = o; n++; ch = true; } } }); if (ch) d.更新 = now(); }
     save(); refreshSheet(); renderMaster(); toast(n ? `日報の ${n} か所に所有者を入れました（空いている所だけ）` : "入れる所はありませんでした"); return;
   }
+  if (t.id === "mNameFix") { openNameFix(); return; }
   if (t.id === "mCompHint") {
     let n = 0; s.作業員.forEach(w => { if (!w.会社) { const c = companyOf(w.名前, { 作業員: [] }); if (c) { w.会社 = c; n++; compToDays(s, w.名前, "", c); } } });
     if (n) s.設定更新 = now(); save(); renderMaster(); toast(n ? `${n}名に名簿（配置表）の会社を入れました` : "名簿で決まる人はいませんでした"); return;
@@ -3787,6 +3793,145 @@ function addWorkerDlg(s, previous = {}) {
   d.oncancel = e => { if ([...fm.elements].some(x => x.value && x.name !== "会社" && x.name !== "会社ふりがな") && !confirm("入力途中のカードを閉じますか？")) e.preventDefault(); };
   openDlg(d); field(p.会社 ? "名前" : "会社").focus();
 }
+
+/* ================= 名前をまとめて直す（2026-12-30 ユーザー：漢字ちがいの名前を、日報ぜんぶでまとめて直す） =================
+   ・全部の現場・全部の日の 作業員名（下・外注）と 車の名前 を直す。会社・時間・工種などはそのまま。現場の名前一覧も直す（正しい名前がもうあれば1つに）。
+   ・飛ばす：同じ日・同じ昼夜に正しい名前の人がもう入っている日／その人が記入者の日（保存先のファイルが替わるため）／ほかの人が編集中の現場。
+   ・直す直前に共有を読み直す（ほかの人が直したばかりの日報を古い中身で上書きしないように）。直したあと、窓の「元に戻す」で戻せる。
+   ・共有の名簿（名簿の画面）と、作業報告カレンダーだけに書いた行は直さない（あれば知らせる）。 */
+let NF = null;
+const nfDays = () => DB.現場.flatMap(s => Object.entries(s.日).filter(([, d]) => d && !d.仮).map(([k, d]) => ({ s, k, d })));
+const nfDate = k => `${+k.slice(0, 4)}/${+k.slice(5, 7)}/${+k.slice(8)}`;
+// 直す所：{ hit: [{ s, k, d, n }], skip: [{ s, k, なぜ }] }
+function nfPlan(from, to) {
+  const f = nk(from), t = nk(to), hit = [], skip = [];
+  for (const { s, k, d } of nfDays()) {
+    const R = rowsOf(d).filter(r => r && nk(r[0]) === f), C = (d.車 || []).filter(r => r && nk(r[6]) === f);
+    if (!R.length && !C.length) continue;
+    if (nk(d.担当者) === f) { skip.push({ s, k, なぜ: "この人が記入者" }); continue; }
+    if (t && f !== t && R.some(r => rowsOf(d).some(x => x && nk(x[0]) === t && shiftOf(x, s) === shiftOf(r, s)))) { skip.push({ s, k, なぜ: "正しい名前の人が、もう入っている" }); continue; }
+    hit.push({ s, k, d, n: R.length + C.length });
+  }
+  hit.sort((a, b) => a.k < b.k ? -1 : 1); skip.sort((a, b) => a.k < b.k ? -1 : 1);
+  return { hit, skip };
+}
+function nfList(L, why) {   // 現場ごとに日付を並べる
+  const m = new Map(); L.forEach(x => { const k = siteLabel(x.s) + (why ? `（${x.なぜ}）` : ""); if (!m.has(k)) m.set(k, []); m.get(k).push(nfDate(x.k)); });
+  return `<ul class="nfL">${[...m].map(([k, a]) => `<li><b>${esc(k)}</b>　${a.length}日：${a.join("、")}</li>`).join("")}</ul>`;
+}
+async function openNameFix(name) {
+  if (!canEdit()) return;
+  if (!signedIn()) { toast("サインインしてから使ってください（日報ぜんぶを読んで直します）", 4000); return; }
+  if (typeof WS !== "undefined" && !WS.readOnce) {   // まだ全員分を読んでいない：読んでから開く
+    toast("日報ぜんぶを読んでいます…", 4000); const id = UI.site; await nfFresh();
+    if (!WS.readOnce) { toast("日報を読めませんでした。電波・サインインを確かめてください", 5000); return; } if (UI.site !== id || document.querySelector("dialog[open]")) return;
+  }
+  detailCommit();
+  const n = new Map(); nfDays().forEach(({ d }) => new Set([...rowsOf(d).map(r => r && r[0]), ...(d.車 || []).map(r => r && r[6])].filter(v => v && !noName(v)).map(v => String(v).trim())).forEach(v => n.set(v, (n.get(v) || 0) + 1)));
+  DB.現場.forEach(s => s.作業員.forEach(w => { if (w.名前 && !n.has(w.名前)) n.set(w.名前, 0); }));
+  NF = { from: name ? String(name).trim() : "", to: "", n, busy: false, done: null };
+  $("nfFrom").innerHTML = `<option value="">選んでください</option>` + [...n.keys()].sort((a, b) => a.localeCompare(b, "ja")).map(v => `<option value="${esc(v)}"${v === NF.from ? " selected" : ""}>${esc(v)}（${n.get(v)}日）</option>`).join("");
+  $("nfTo").value = ""; nfDraw(); openDlg($("dNf")); (NF.from ? $("nfTo") : $("nfFrom")).focus();
+}
+function nfDraw() {
+  if (!NF) return;
+  const f = nk(NF.from), t = nk(NF.to), sei = String(NF.from).split(/[\s　]+/)[0], co = NF.from ? companyOf(NF.from) : "";
+  // 正しい名前の候補：名字が同じ人（名簿・名前一覧・日報）
+  const all = new Map(); [...livePeople().map(p => p.名前), ...people().map(p => p.n), ...NF.n.keys()].forEach(v => { const k = nk(v); if (v && k !== f && !all.has(k)) all.set(k, v); });
+  const head = nk(sei).length < f.length ? nk(sei) : f.slice(0, 2);
+  $("nfCand").innerHTML = NF.from ? [...all].filter(([k]) => k.startsWith(head)).map(([k, v]) => `<button type="button" class="sub coC" data-nf="${esc(v)}" aria-pressed="${k === t}">${esc(v)}${pplOf(v) ? "<small>名簿</small>" : ""}</button>`).join("") || `<span class="note">名字が同じ人はいません。下の欄に書いてください</span>` : "";
+  $("nfUndo").hidden = !NF.done; $("nfOk").disabled = true;
+  if (NF.done) return;
+  const P = NF.from ? nfPlan(NF.from, NF.to) : { hit: [], skip: [] }; let h = "";
+  if (NF.from) {
+    const sameN = f === t && NF.from !== NF.to, cal = nfCalendar(NF.from);
+    h = `<p>「<b>${esc(NF.from)}</b>」${co ? `（${esc(co)}）` : ""}${NF.to ? `を「<b>${esc(NF.to)}</b>」に直します。` : "が入っている日報です。"}<b>${P.hit.length}日分</b></p>` + (P.hit.length ? nfList(P.hit) : "");
+    if (P.skip.length) h += `<p class="ng">次の ${P.skip.length}日は直しません。日報を開いて直してください。</p>${nfList(P.skip, true)}`;
+    if (cal.length) h += `<p class="ng">作業報告カレンダーだけに書いた行にも ${cal.length}件あります。ここでは直らないので、カレンダーで直してください：${cal.map(esc).join("、")}</p>`;
+    if (NF.to && pplOf(NF.from)) h += `<p class="note">共有の名簿に「${esc(NF.from)}」がいます。名簿の画面でも直すか、外してください（残っていると候補に出ます）。</p>`;
+    if (NF.to && !pplOf(NF.to)) h += `<p class="note">「${esc(NF.to)}」は共有の名簿にいません。漢字が合っているか確かめてください。</p>`;
+    $("nfOk").disabled = NF.busy || !NF.to || (f === t && !sameN) || (!P.hit.length && !DB.現場.some(s => s.作業員.some(w => nk(w.名前) === f)));
+  }
+  $("nfPrev").innerHTML = h;
+}
+// 作業報告カレンダーだけに書いた行（用紙の無い行）。読んである分（11月から）だけ
+function nfCalendar(name) {
+  if (typeof WS === "undefined") return [];
+  const f = nk(name), out = [];
+  Object.values(WS.cache).forEach(doc => Object.entries((doc && doc.日) || {}).forEach(([k, dd]) => (dd.行 || []).forEach(r => { if (!r.書式 && ([...(r.人 || [])].some(n => nk(n) === f) || (r.外注 || []).some(g => (g.名前 || []).some(p => nk(p.名前 || p) === f)))) out.push(`${nfDate(k)} ${doc.名前 || ""}`); })));
+  return out;
+}
+const nfIdle = async () => { for (let i = 0; i < 200 && (SY.busy || (typeof WS !== "undefined" && WS.busy)); i++) await new Promise(r => setTimeout(r, 150)); return !SY.busy; };
+// 直す前に共有の新しい中身を読む。読めなければ false
+async function nfFresh() { await nfIdle(); await sync(); await nfIdle(); return !SY.err && !(typeof WS !== "undefined" && WS.err); }
+// ほかの人が編集中の現場
+async function nfLocked(sites) {
+  const by = new Map();
+  await pool(sites.filter(s => s.id !== UI.site), async s => { const r = await store.get(lockName(s.id)), x = r && r.data; if (x && !samePerson(x) && Date.now() - x.いつ < STALE) by.set(s.id, x.名前); });
+  return by;
+}
+// 直した時刻：どの日の「更新」よりも必ず後にする（同じ秒だと、共有の古い中身のほうが勝つ。ほかの PC の時計が進んでいても負けないように）
+function nfStamp(days) {
+  const max = days.reduce((a, d) => (d && d.更新 || "") > a ? d.更新 : a, ""), t = now(); if (t > max) return t;
+  const m = /^(\d+)-(\d+)-(\d+)\D(\d+):(\d+):(\d+)/.exec(max); if (!m) return t;
+  const z = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6] + 1); return `${ymd(z)} ${pad(z.getHours())}:${pad(z.getMinutes())}:${pad(z.getSeconds())}`;
+}
+async function nfApply() {
+  if (!NF || NF.busy || !canEdit()) return;
+  const from = NF.from, to = masterName(NF.to), msg = t => { $("nfMsg").textContent = t; };
+  if (!to || noName(to) || !isWorkerName(to)) { msg("正しい名前を入れてください（会社名や人数は入れられません）。"); return; }
+  const n0 = nfPlan(from, to).hit.length;
+  if (!confirm(`「${from}」を「${to}」に直します。\n全部の現場の日報 ${n0}日分が変わり、ほかの人の画面にも届きます。よいですか？`)) return;
+  NF.busy = true; $("nfOk").disabled = true; msg("共有の新しい日報を読んでいます…");
+  try {
+    if (!(await nfFresh())) { msg("共有の日報を読めませんでした。何も直していません。電波・サインインを確かめて、もう一度押してください。"); return; }
+    const P = nfPlan(from, to), lock = await nfLocked([...new Set(P.hit.map(x => x.s))]), f = nk(from), t = nk(to), log = [], held = [];
+    if (!NF || !canEdit()) return;
+    const stamp = nfStamp(P.hit.map(x => x.d));
+    for (const { s: s0, k } of P.hit) {
+      const s = DB.現場.find(x => x.id === s0.id), d = s && s.日[k]; if (!d) continue;
+      if (lock.has(s.id)) { held.push({ s, k, なぜ: lock.get(s.id) + "さんが編集中" }); continue; }
+      [["下", 0], ["外注", 0], ["車", 6]].forEach(([a, c]) => (d[a] || []).forEach((r, i) => { if (r && nk(r[c]) === f) { log.push({ id: s.id, k, a, i, c, was: r[c] }); r[c] = to; } }));
+      d.更新 = stamp;
+    }
+    const names = [];
+    DB.現場.forEach(s => {
+      const w = s.作業員.find(x => nk(x.名前) === f); if (!w || lock.has(s.id)) return;
+      if (Object.values(s.日).some(d => rowsOf(d).some(r => r && nk(r[0]) === f))) { if (!s.作業員.some(x => nk(x.名前) === t)) s.作業員.push({ ...w, 名前: to }); }   // まだ残っている日があれば、前の名前も残す
+      else { const x = f === t ? null : s.作業員.find(y => nk(y.名前) === t); if (x) { for (const [a, v] of Object.entries(w)) if (!x[a]) x[a] = v; s.作業員 = s.作業員.filter(y => y !== w); } else w.名前 = to; if (f !== t) (s.外した名 ||= {})[f] = stamp; }
+      s.設定更新 = stamp; names.push(s.id);
+    });
+    UNDO = []; REDO = []; NF.done = { log, from, to }; save(); refreshSheet(); if (UI.tab === "master") renderMaster();
+    const nd = new Set(log.map(x => x.id + x.k)).size;
+    $("nfPrev").innerHTML = `<p><b>${nd}日分を「${esc(to)}」に直しました。</b></p>` + (held.length ? `<p class="ng">ほかの人が編集中の ${held.length}日は直していません。使い終わってから、もう一度直してください。</p>${nfList(held, true)}` : "") + (P.skip.length ? `<p class="ng">次の ${P.skip.length}日は直していません。日報を開いて直してください。</p>${nfList(P.skip, true)}` : "");
+    msg("共有に送っています…"); clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {}
+    msg(await nfFresh() ? "共有にも送りました。" : "この端末では直りました。共有にはつながったときに送ります。");
+  } catch (e) { console.warn(e); msg((NF && NF.done ? "この端末では直りましたが、共有に送れていません：" : "直せませんでした（何も変えていません）：") + e.message); }
+  finally { if (NF) { NF.busy = false; nfDraw(); } }
+}
+async function nfUndo() {
+  if (!NF || !NF.done || NF.busy || !canEdit()) return;
+  const { log, from, to } = NF.done; if (!confirm(`いま直した分を「${from}」に戻しますか？`)) return;
+  NF.busy = true; const msg = t => { $("nfMsg").textContent = t; }; msg("戻しています…");
+  try {
+    if (!(await nfFresh())) { msg("共有の日報を読めませんでした。まだ戻していません。"); return; }
+    const lock = await nfLocked([...new Set(log.map(x => x.id))].map(id => DB.現場.find(s => s.id === id)).filter(Boolean)), stamp = nfStamp(log.map(x => ((DB.現場.find(s => s.id === x.id) || { 日: {} }).日 || {})[x.k])), t = nk(to), left = []; let n = 0;
+    log.forEach(x => { const s = DB.現場.find(y => y.id === x.id), d = s && s.日[x.k], r = d && (d[x.a] || [])[x.i]; if (!r || nk(r[x.c]) !== t || lock.has(x.id)) { left.push(x); return; } r[x.c] = x.was; d.更新 = stamp; n++;
+      if (s.外した名) delete s.外した名[nk(from)]; if (!s.作業員.some(w => nk(w.名前) === nk(from))) { const w = s.作業員.find(w => nk(w.名前) === t); s.作業員.push({ ...(w || {}), 名前: x.was }); s.設定更新 = stamp; } });
+    NF.done = null; save(); refreshSheet(); if (UI.tab === "master") renderMaster(); nfDraw(); clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {}
+    const ok = await nfFresh();   // 共有にもすぐ送る
+    msg(`${n}か所を「${from}」に戻しました。${ok ? "共有にも送りました。" : "共有にはつながったときに送ります。"}` + (left.length ? `${left.length}か所は、あとから変わったか編集中なので、そのままです。` : ""));
+  } catch (e) { console.warn(e); msg("戻せませんでした：" + e.message); }
+  finally { if (NF) NF.busy = false; }
+}
+$("dNf").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !NF) return;
+  if (b.dataset.nf) { if (NF.busy || NF.done) return; NF.to = b.dataset.nf; $("nfTo").value = NF.to; $("nfMsg").textContent = ""; nfDraw(); }
+  else if (b.id === "nfOk") nfApply(); else if (b.id === "nfUndo") nfUndo();
+  else if (b.id === "nfX" && !NF.busy) { NF = null; closeDlg($("dNf")); }
+});
+$("dNf").addEventListener("cancel", e => { if (e.target !== $("dNf")) return; e.preventDefault(); if (NF && NF.busy) return; NF = null; closeDlg($("dNf")); });
+$("dNf").addEventListener("input", e => { if (!NF || NF.busy) return; $("nfMsg").textContent = ""; if (e.target.id === "nfFrom") { NF.from = e.target.value; NF.done = null; } else if (e.target.id === "nfTo") { NF.to = e.target.value.trim(); if (NF.done) { NF.from = $("nfFrom").value; NF.done = null; } } nfDraw(); });
 
 // 単価の見直しの案内：単価が無い現場は「たたき台を写す」、たたき台から写したまま（単価確認＝false）なら「見直して確認した」を押すまで出す
 function priceNotice(s) {
