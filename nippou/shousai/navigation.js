@@ -296,7 +296,7 @@ function detailInit() {
   $("detailChooseSite").onclick = detailOpenSites;
   $("hDate").tabIndex = 0; $("hDate").setAttribute("role", "button");
   $("hDate").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCal(); } };
-  $("bPrevD").onclick = () => detailStep(-1); $("bNextD").onclick = () => detailStep(1);
+  $("bPrevD").onclick = () => moveDay(-1); $("bNextD").onclick = () => moveDay(1);
   const pickSiteFromDlg = e => {
     const b = e.target.closest("[data-select-site]"); if (!b) return;
     UI.detailView = "site"; closeDlg($("dSite")); const k = UI.day; detailSelectSite(b.dataset.selectSite);

@@ -1279,7 +1279,13 @@ $("tPrev").onclick = () => tabDay(addD(period(UI.day)[0], -1));
 $("tNext").onclick = () => tabDay(addD(period(UI.day)[1], 1));
 
 function setDay(d) { if (UI.detailView === "writer") { detailWriterDate(d); return; } if (d !== UI.day) { askEmptyPages(); UI.pg = 0; } if (grids.dn && grids.dn.editing()) grids.dn.commit(); if (grids.up && grids.up.editing()) grids.up.commit(); if (grids.gai && grids.gai.editing()) grids.gai.commit(); if (grids.car && grids.car.editing()) grids.car.commit(); UI.day = d; saveUI(); showDayBtn(); refreshSheet(); if (!$("pSum").hidden) renderSum(); }
-function moveDay(n) { detailStep(n); }
+// Alt+PageUp／PageDown・◀▶：1日ずつ。日報が無い日も飛ばさない（2026-12-30 ユーザー）。見ている人の日報のまま移る（tabDay）。日報だけを順に見るのは上の帯の「前・次の日報」
+// STEP_DAY：続けて押したとき、読み込みを待っている日の次へ進む
+let STEP_DAY = "";
+async function moveDay(n) {
+  const to = addD(STEP_DAY || UI.day, n); STEP_DAY = to;
+  try { detailCommit(); await tabDay(to); } finally { if (STEP_DAY === to) STEP_DAY = ""; }
+}
 
 /* ---------- 右クリックのメニュー ---------- */
 function openMenu(key, x, y, sel) {
@@ -4590,6 +4596,7 @@ function printDays(dates, sumRange) {
 let toastT = null;
 function toast(m, ms = 3200) { const t = $("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms); }
 document.addEventListener("keydown", e => {
+  if (e.defaultPrevented) return;   // 表の中で押したときは grid.js がもう移っている（2回受けて1日飛んでいた。2026-12-30）
   if (e.altKey && (e.key === "PageUp" || e.key === "PageDown") && !$("pSheet").hidden) { e.preventDefault(); moveDay(e.key === "PageDown" ? 1 : -1); }
 });
 

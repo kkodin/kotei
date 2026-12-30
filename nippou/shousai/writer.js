@@ -290,7 +290,7 @@ async function tabDay(d) {
   const who = viewWho(), self = !!who && nk(who) === nk(myName());
   if (who) VIEW_PERSON = who;
   TAB_EMPTY = null;
-  if (WL.on && !WL.months.has(d.slice(0, 7)) && WL.early) { toast("日報を読み込んでいます。読み終わったら開きます", 6000); await WL.early; }   // 読む前に「日報はありません」と出さない
+  if (WL.on && !WL.months.has(d.slice(0, 7)) && WL.early) { toast("日報を読み込んでいます。読み終わったら開きます", 6000); await WL.early; if (STEP_DAY && STEP_DAY !== d) return; }   // 読む前に「日報はありません」と出さない
   if (UI.detailView === "writer" || !who) { TAB_WHO = ""; setDay(d); return; }
   TAB_WHO = self ? "" : who;
   // 1) 日報の書式で書いた日報（記入者 → 作業員の順。今の現場を先に）
@@ -300,6 +300,7 @@ async function tabDay(d) {
   if (hit) { if (hit.s.id === UI.site) setDay(d); else { UI.detailView = "site"; detailSelectSite(hit.s.id, d); } return; }
   // 2) 工事日報の行（配置表の取り込みなど。まだ日報の書式で書いていない）→ その現場を開いて、上に工事日報の内容（見るだけ）
   let docs = []; try { docs = await nippouDocs(d.slice(0, 7)); } catch (e) { }
+  if (STEP_DAY && STEP_DAY !== d) return;   // 待っている間に、さらに先の日へ移った
   const rows = []; docs.forEach(doc => ((((doc.日 || {})[d] || {}).行) || []).forEach(r => { if (rowPeople(doc, r).some(v => nk(v) === nk(who))) rows.push({ doc, r }); }));
   const siteFor = r => { const nm = r.関連現場 && r.関連現場.名前 ? r.関連現場.名前 : r.行先, cd = r.関連現場 && r.関連現場.名前 ? r.関連現場.コード : r.コード;
     if (!nm || (/^(本社|休み|機材センター)$/.test(nm) && !(r.関連現場 && r.関連現場.名前))) return null;
@@ -323,6 +324,7 @@ async function tabDay(d) {
 const browse0 = detailRenderBrowse;
 detailRenderBrowse = function () {
   browse0();
+  [["bPrevD", "前"], ["bNextD", "次"]].forEach(([id, t]) => { $(id).disabled = false; $(id).title = `${t}の日へ（Alt+Page${t === "前" ? "Up" : "Down"}）。日報が無い日も飛ばしません`; $(id).setAttribute("aria-label", t + "の日"); });
   const E = TAB_EMPTY, on = !!(E && !loadHold() && E.k === UI.day && E.site === UI.site && !day());
   if (!on) { if (E && E.k !== UI.day) TAB_EMPTY = null; return; }
   $("sheet").hidden = true; document.querySelector(".sheet-actions").hidden = true;
@@ -478,6 +480,78 @@ renderTabs = function () {
   const on = $("tabs").querySelector(".on"); on && on.scrollIntoView({ block: "nearest", inline: "nearest" });
 };   // 読み込み中に現場を替えたら、その現場のファイルも先に読む
 paintWriterBar();
+
+/* ================= 配置表の本社勤務（2026-12-30 ユーザー：配置表で本社勤務の際、それも取り込んでおいて） =================
+   その人の日報が無い日に、配置表のその人の行き先を帯に出す。本社内勤なら「本社」の日報に取り込める（この日だけ／締め期間の分をまとめて）。
+   ・取り込むのは自分の分だけ・今日まで・MOVE_FROM から。日報がもうある日（作業員で入っている日も）・有給や休み・自分で消した日（まとめてのとき）は入れない。
+   ・取り込むと共有の日報になり、カレンダーでは報告した日になる。だれの分も勝手に書かないよう、自動にするのは「これからは自動で」に ✓ を付けた端末だけ。
+   ・カレンダーに自分で書いた「本社」の行があれば、その作業内容と時間を使う。自分で「休み」と書いた日は入れない。 */
+const HAI_AUTO = "report_honsha_auto", HAI_D = new Map();
+let HAI_RUN = "", HAI_NG = 0, HAI_TAKING = false;
+const haiAuto = () => { try { return localStorage.getItem(HAI_AUTO) === "1"; } catch (e) { return false; } };
+// その日の配置表での、その人の行き先 { 版, hon（作業予定に入れる言葉）, off, sites }。居なければ null
+function haiOf(r, who) {
+  if (!r || !r.data) return null;
+  const n = nk(who), D = r.data, nm = w => nk(masterName(String((w && w.氏名) || (typeof w === "string" ? w : "")).trim()));
+  const tanto = t => { const L = nk(t) ? MS.社員.filter(x => nk(x).startsWith(nk(t))) : []; return L.length === 1 && nk(L[0]) === n; };
+  const sites = [...new Set([...(D.現場 || []).filter(x => x && x.現場名 && ((x.作業員 || []).some(w => nm(w) === n) || (x.担当が行った && tanto(x.担当)))), ...(D.外注 || []).filter(x => x && x.現場名 && x.担当が行った && !x.取りやめ && tanto(x.担当))].map(x => x.現場名))];
+  const h = (D.本社 || []).find(x => x && nm(x) === n);
+  if (!h) return sites.length ? { 版: r.版, sites } : null;
+  const t = String(h.記載 || "").normalize("NFKC").trim();
+  if (/有給|有休|休み|^休|明け|代休|振替|忌引/.test(t)) return { 版: r.版, off: t, sites };
+  const m = /^本社(?:内勤)?\s*\((.+?)\)?$/.exec(t);
+  return { 版: r.版, sites, hon: m ? `本社内勤（${m[1].trim()}）` : /^(本社)?(内勤)?$/.test(t) ? "本社内勤" : t };
+}
+async function haiRead(ks) {
+  for (const k of ks) if (!HAI_D.has(k)) HAI_D.set(k, await haichiDay(k));
+}
+// 自分がカレンダーに書いた、日報の書式でない行（配置表から取り込んだ行は除く）
+const haiHand = (who, k) => { const c = WS.cache[wFile(who, k)]; return ((((c && c.日) || {})[k] || {}).行 || []).filter(r => r && !r.書式 && !r.詳細 && !/^haichi:/.test(String(r.取込 || ""))); };
+const haiSpan = () => { const [a, b] = period(UI.day), t = ymd(new Date()); return datesIn(a < MOVE_FROM ? MOVE_FROM : a, b > t ? t : b); };
+// 取り込む日（who＝自分）
+function haiTodo(who, ks, one) {
+  if (!ks.length) return []; const has = new Set(vwDays(who, ks[0], ks[ks.length - 1]).map(x => x.k)), p = honFind(who);
+  return ks.filter(k => { const h = HAI_D.has(k) && haiOf(HAI_D.get(k), who); return h && h.hon && !has.has(k) && (one || !(p && p.消した日[k])) && !haiHand(who, k).some(r => r.行先 === "休み"); });
+}
+async function haiTake(ks, auto) {
+  const who = myName(); if (HAI_TAKING || !who) return; HAI_TAKING = true;
+  try {
+    if (signedIn() && !DEMO) await sync();   // ほかの端末で書いた分を先に読む
+    if (signedIn() && !WS.readOk) { if (!auto) toast("共有の日報をまだ読み終わっていません。少し待ってから押してください", 5000); return; }
+    ks = haiTodo(who, ks, ks.length === 1 && !auto); if (!ks.length) { if (!auto) toast("取り込む日はありません"); return; }
+    const s = honPart(who), [st, en] = teiji(s, "昼");
+    ks.forEach(k => {
+      const h = haiOf(HAI_D.get(k), who), r = haiHand(who, k).find(x => x.行先 === "本社"), L = ((r && r.作業行) || []).filter(l => l && (l.予定 || l.報告)), row = Array(16).fill("");
+      row[0] = masterName(who) || who; row[1] = (r && r.始め) || st; row[2] = (r && r.終わり) || en; row[12] = companyOf(row[0], s) || SELF; row[14] = "昼";
+      s.日[k] = { 天気: "", 気温: "", 担当者: who, 上: L.length ? L.map(l => ["", l.予定 || "", "", "", l.報告 || ""]) : [["", h.hon, "", "", ""]], 下: [row], 外注: [], 車: [], 備考: "", サイン: "", サイン日時: "", 人員手: false, 更新: now(), 形態: nextForm(s), 取込元: `配置表（${h.版}）` };
+      delete s.消した日[k];
+    });
+    save(); if (ks.includes(UI.day)) { UI.detailView = "site"; TAB_EMPTY = null; detailSelectSite(s.id, UI.day); } else { renderTabs(); refreshSheet(); }
+    toast(`配置表の本社勤務を ${ks.length}日分 取り込みました（${ks.map(k => +k.slice(5, 7) + "/" + +k.slice(8)).join("・")}）`, 7000);
+  } finally { HAI_TAKING = false; paintHai(); }
+}
+function paintHai() {
+  let bar = $("haiBar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "haiBar"; bar.className = "wrbar haibar"; $("vwBar").after(bar);
+    bar.onclick = e => { const b = e.target.closest("[data-hai]"); if (!b || HAI_TAKING) return; haiTake(b.dataset.hai === "1" ? [UI.day] : haiSpan()); };
+    bar.onchange = e => { if (e.target.id !== "haiAuto") return; try { localStorage.setItem(HAI_AUTO, e.target.checked ? "1" : ""); } catch (x) { } if (e.target.checked) haiTake(haiSpan()); }; }
+  bar.hidden = true;
+  const who = viewWho(), k = UI.day; if (VB !== "who" || !who || WL.on || !signedIn() || k < MOVE_FROM) return;
+  const self = nk(who) === nk(myName()), span = self ? haiSpan() : [], ks = [...new Set([k, ...span])];
+  if (ks.some(x => !HAI_D.has(x))) {   // まだ読んでいない：読んでからもう一度。読めなかったら1分は読み直さない
+    const run = who + "|" + ks[0] + "|" + ks.length; if (HAI_RUN || Date.now() - HAI_NG < 60000) return; HAI_RUN = run;
+    haiRead(ks).catch(e => { HAI_NG = Date.now(); console.warn("配置表を読めませんでした", e); }).then(() => { HAI_RUN = ""; if (!$("pSheet").hidden) paintHai(); }); return;
+  }
+  const h = haiOf(HAI_D.get(k), who), mine = vwDays(who, k, k).length > 0, todo = self ? haiTodo(who, span) : [];
+  if (self && todo.length && haiAuto() && !HAI_TAKING && !busyEditing() && !document.querySelector("dialog[open]")) { setTimeout(() => haiTake(haiSpan(), true), 0); return; }
+  const one = self && !mine && h && h.hon && k <= ymd(new Date()) && haiTodo(who, [k], true).length, rest = todo.filter(x => x !== k).length;
+  if ((mine || !h) && !todo.length) return;
+  bar.hidden = false;
+  bar.innerHTML = (!mine && h ? `配置表（${esc(h.版)}）では、${esc(who)} さんは <b>${esc(h.hon || h.off || h.sites.join("・"))}</b> です。` : "") + (one ? `<button type="button" class="small" data-hai="1">この日を本社の日報に取り込む</button>` : "") +
+    (rest ? `<button type="button" class="sub small" data-hai="all">この期間の本社勤務 ${todo.length}日分をまとめて取り込む</button>` : "") + (todo.length ? `<label class="haiAuto"><input type="checkbox" id="haiAuto"${haiAuto() ? " checked" : ""}> これからは自動で取り込む</label>` : "");
+}
+const haiRS0 = refreshSheet;
+refreshSheet = function () { haiRS0.apply(this, arguments); paintHai(); };
 
 /* ---------- 開いたときは、今日の自分の日報（2026-11-19 ユーザー：前に見ていた現場（塩浜立体）の日報が出てしまう） ----------
    ふつうに開いたとき（?open=entry・?from が無い）：今日・自分が記入者の日報を開く。まだ書いていなければ空欄（現場名を選ぶ前）で開く。

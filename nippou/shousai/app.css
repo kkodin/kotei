@@ -692,4 +692,8 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 #tabs button.join { color: #777; font-style: italic; background: #f7f7f7; }
 .sitelook { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
 .sitelook button[aria-pressed="true"] { background: #1f4e79; color: #fff; }
-@media print { .vwbar { display: none !important; } }
+/* 配置表の本社勤務（2026-12-30） */
+.haibar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; background: #eaf6ee; border-color: #9ccbaa; }
+.haibar button { margin-left: 0; }
+.haibar .haiAuto { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+@media print { .vwbar, .haibar { display: none !important; } }
