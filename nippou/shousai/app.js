@@ -1252,7 +1252,9 @@ function openMenu(key, x, y, sel) {
     ...(key === "up" ? [] : [["行の挿入", "Ctrl+Shift+＋", () => rowOp(key, "insert", sel.r0, sel.r1 - sel.r0 + 1)]]),   // 作業内容は5行だけなので出さない
     ["行の削除", "Ctrl+－", () => rowOp(key, "delete", sel.r0, sel.r1 - sel.r0 + 1)],
     ["数式と値のクリア", "Delete", () => { const ch = []; for (let r = sel.r0; r <= sel.r1; r++) for (let c = sel.c0; c <= sel.c1; c++) if (!SECS[key][c].ro) ch.push({ r: r + pgOff(key), c: di(key, c), v: "" }); if (key === "dn") detailGridApply(ch); else applyCells(key, ch); }],
-    ...(key === "up" ? [null, ["作業予定を完了報告へコピー（選んだ行）", "", () => planToDone(sel.r0 + pgOff("up"), sel.r1 + pgOff("up"))]] : [null, ["候補から選ぶ", "Alt+↓", () => grids[key].showList()]])
+    ...(key === "up" ? [null, ["作業予定を完了報告へコピー（選んだ行）", "", () => planToDone(sel.r0 + pgOff("up"), sel.r1 + pgOff("up"))]] : [null, ["候補から選ぶ", "Alt+↓", () => grids[key].showList()]]),
+    // 2026-12-30 ユーザー：右クリックで、この日の配置表から（作業予定・作業員の表だけ）
+    ...(key === "car" ? [] : [null, ["この日の配置表から貼り付ける", "", () => { grids[key].focus(); openImport(true); }]])
   ];
   m.innerHTML = items.map((it, i) => it ? `<div data-i="${i}"><span>${it[0]}</span><kbd>${it[1]}</kbd></div>` : "<hr>").join("");
   document.body.appendChild(m);
@@ -1502,16 +1504,21 @@ function fromKuro(all, file) {
     list: hit.map(e => { const v = kuroClean(e.内容); return { v, 予定: e.予定, 名前: e.名前, on: !has.has(v), had: has.has(v) }; }).filter(e => e.v) };
 }
 let IMP = null;   // 取り込みの窓の中身 { x, hai, haiMsg, kuro, kuroMsg }
-$("bImport").onclick = () => {
-  const s = site(); if (!s || !canEdit()) return;
-  IMP = { x: UI.day, hai: null, haiMsg: "", kuro: null, kuroMsg: "" };
+$("bImport").onclick = () => openImport();
+// only：配置表だけ（右クリックの「この日の配置表から貼り付ける」）。クロジカは出さない
+function openImport(only) {
+  const s = site(); if (!s) { toast("先に区分と現場名を選んでください"); return; }
+  if (!canEdit()) return;
+  IMP = { only: !!only, x: UI.day, hai: null, haiMsg: "", kuro: null, kuroMsg: "" };
   if (msalApp && msalApp.getActiveAccount() && !DEMO) {
     IMP.haiMsg = "配置表を読んでいます…";
-    haichiDay(UI.day).then(r => { if (!IMP) return; if (r) { IMP.hai = fromHaichi(r.data, r.版); IMP.haiMsg = ""; } else IMP.haiMsg = `${jpDate(IMP.x)} の配置表（確定・予定）がまだありません。`; renderImport(); })
-      .catch(e => { if (!IMP) return; IMP.haiMsg = "配置表を読めませんでした：" + e.message; renderImport(); });
+    const me = IMP;
+    haichiDay(UI.day).then(r => { if (IMP !== me) return; if (r) { IMP.hai = fromHaichi(r.data, r.版); IMP.haiMsg = ""; } else IMP.haiMsg = `${jpDate(IMP.x)} の配置表（確定・予定）がまだありません。`; renderImport(); })
+      .catch(e => { if (IMP !== me) return; IMP.haiMsg = "配置表を読めませんでした：" + e.message; renderImport(); });
   } else IMP.haiMsg = "サインインしていないので、OneDrive の配置表は読めません。配置表入力で保存した日のファイル（.json）を選べば読めます。";
   renderImport(); openDlg($("dEdit"));
-};
+}
+const impBtn = n => `選んだものを${IMP.only ? "貼り付ける" : "取り込む"}（${n} 件）`;
 function renderImport() {
   const H = IMP.hai, K = IMP.kuro, ck = (g, i, it) => `<input type="checkbox" data-g="${g}" data-i="${i}"${it.on ? " checked" : ""}>`;
   const had = it => it.had ? `<span class="imhad">もう入っています</span>` : "";
@@ -1528,6 +1535,7 @@ function renderImport() {
     }
   }
   if (!H) h.push(`<div class="btns"><button type="button" class="sub small" id="imHaiFile">配置表のファイル（.json）を選ぶ</button></div>`);
+  if (!IMP.only) {
   h.push(`<h4 class="mh">クロジカ → 完了報告</h4>`);
   if (!K) h.push(`<ol class="imsteps"><li><a href="https://app.aipo.com/" target="_blank" rel="noopener">クロジカ</a>を開き、${jpDate(IMP.x)} が入る表示で「⋮ → ダウンロード」を押して CSV を落とす</li><li>下の「CSV を選ぶ」を押して、落とした CSV を選ぶ（ダウンロードのフォルダが開きます）</li></ol>`);
   if (IMP.kuroMsg) h.push(`<p class="note ng">${esc(IMP.kuroMsg)}</p>`);
@@ -1538,13 +1546,16 @@ function renderImport() {
     else h.push(`<table class="sm cpv imt"><tr><th>取込</th><th>クロジカの予定（報告した人）</th><th>完了報告（直せます）</th></tr>${K.list.map((k, i) => `<tr><td class="c">${ck("k", i, k)}</td><td>${esc(k.予定)}${k.名前 ? `<br><span class="imwho">${esc(k.名前)}</span>` : ""}</td><td><textarea class="imv" data-g="k" data-i="${i}" rows="2">${esc(k.v)}</textarea>${had(k)}</td></tr>`).join("")}</table>`);
   }
   h.push(`<div class="btns"><button type="button" class="sub small" id="imKuro">${K ? "別の CSV を選ぶ" : "CSV を選ぶ"}</button></div>`);
+  }
   const n = imPicked().n;
-  $("eTtl").textContent = `${jpDate(IMP.x)}（${WD[wd(IMP.x)]}）に${H && H.src ? H.src : "配置表"}・クロジカから取り込む`;
+  $("eTtl").textContent = `${jpDate(IMP.x)}（${WD[wd(IMP.x)]}）に${IMP.only ? "配置表から貼り付ける" : (H && H.src ? H.src : "配置表") + "・クロジカから取り込む"}`;
   $("eBody").innerHTML = `<div class="cpbox imbox">${h.join("")}</div>
-    <p class="note">作業予定・完了報告は空いている行に、作業員は下の空いている行に足します（書いてあるものは消しません）。取り込んだあと「↶ 元に戻す」で戻せます。</p>
-    <div class="btns"><span class="sp"></span><button type="button" class="sub" data-close>やめる</button><button type="button" id="eOk"${n ? "" : " disabled"}>選んだものを取り込む（${n} 件）</button></div>`;
+    <p class="note">作業予定${IMP.only ? "" : "・完了報告"}は空いている行に、作業員は下の空いている行に足します（書いてあるものは消しません）。${IMP.only ? "貼り付けた" : "取り込んだ"}あと「↶ 元に戻す」で戻せます。</p>
+    <div class="btns"><span class="sp"></span><button type="button" class="sub" data-close>やめる</button><button type="button" id="eOk"${n ? "" : " disabled"}>${impBtn(n)}</button></div>`;
   $("eBody").onkeydown = null;
+  if ($("dEdit").open) hoistButtons($("dEdit"));   // 開いたまま作り直した（配置表・CSV を読み終わった）：帯のボタンも新しいものに入れ替える
 }
+$("dEdit").addEventListener("close", () => { if (!$("dEdit").open) IMP = null; });   // 読んでいる途中で閉じたら、あとから別の窓に書き込まない
 const fmtD2 = x => x ? `${+x.slice(5, 7)}/${+x.slice(8)}` : "";
 function imPicked() {
   const W = IMP.hai ? IMP.hai.work.filter(w => w.on && w.v.trim()) : [], P = IMP.hai ? IMP.hai.ppl.filter(p => p.on) : [], K = IMP.kuro ? IMP.kuro.list.filter(k => k.on && k.v.trim()) : [];
@@ -1554,10 +1565,10 @@ const imList = g => g === "w" ? IMP.hai.work : g === "p" ? IMP.hai.ppl : IMP.kur
 $("eBody").addEventListener("change", e => {
   const t = e.target; if (!IMP || !t.dataset.g || t.type !== "checkbox") return;
   imList(t.dataset.g)[+t.dataset.i].on = t.checked;
-  const n = imPicked().n, b = $("eOk"); if (b && b.textContent.startsWith("選んだもの")) { b.disabled = !n; b.textContent = `選んだものを取り込む（${n} 件）`; }
+  const n = imPicked().n, b = $("eOk"); if (b && b.textContent.startsWith("選んだもの")) { b.disabled = !n; b.textContent = impBtn(n); }
 });
 $("eBody").addEventListener("input", e => { const t = e.target; if (IMP && t.classList.contains("imv")) imList(t.dataset.g)[+t.dataset.i].v = t.value; });
-$("eBody").addEventListener("click", e => {
+$("dEdit").addEventListener("click", e => {   // 帯へ移したボタンも受けるので、窓ぜんたいで
   if (!IMP) return;
   const id = e.target.id;
   if (id === "imKuro") pickFile({ id: "jouyou_kuro_csv", desc: "クロジカの CSV", accept: { "text/csv": [".csv"] } }, f => readKuro(f).then(all => { IMP.kuro = fromKuro(all, f.name); IMP.kuroMsg = ""; }).catch(err => { IMP.kuro = null; IMP.kuroMsg = err.message; }).then(renderImport));
