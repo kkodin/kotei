@@ -67,6 +67,7 @@ const br = s => esc(s || "").replace(/\n/g, "<br>");
 // セルの表の列（カードの項目。[項目, 見出し, 入力の種類]）
 const GC = [["名前", "名前", "text"], ["ふりがな", "ふりがな", "text"], ["職種", "職種", "text"], ["会社ふりがな", "会社のふりがな", "text"], ["生年月日", "生年月日", "date"], ["経験年数", "経験年数（年）", "number"], ["免許", "免許", "text"], ["技能講習", "技能講習", "text"], ["特別安全教育", "特別安全教育", "text"], ["健康診断受診日", "健康診断の受診日", "date"], ["最後の月", "最後の月（辞めた）", "month"]];
 S.newRows = {}; S.blank = 10;
+S.addNo = new Map();   // 空き行で足した人 → 足した順。書いたあとも打った順のまま出す（2026-12-30 ユーザー：ふりがなが別の人に付いた。名前を続けて入れると、保存のあと漢字の順に並べ替わり、元の順のつもりで入れたふりがながずれた）
 try { S.view = localStorage.getItem("meibo_view") || "grid"; } catch (e) { S.view = "grid"; }   // 表／カード（この端末で覚える）
 try { S.hideOut = localStorage.getItem("meibo_hideout") === "1"; } catch (e) { S.hideOut = false; }   // 辞めた・外した人を隠す（2026-12-25 ユーザー。この端末で覚える）
 /* セルを直したのをまとめて書く（貼り付けで何十セル変わっても書くのは1回。書いている間に直した分は次の回） */
@@ -108,7 +109,7 @@ function gridChange(e) {
     // 業者を選んでいればその業者。選んでいなければ 区分・会社 の列（会社だけなら外注、どちらも無ければ外注・会社未定）
     const base = !S.co ? { 区分: row.区分 || (row.会社 ? "外注" : "外注"), 会社: "" } : S.co === SELFCO ? { 区分: "従業員", 会社: "" } : { 区分: "外注", 会社: S.co === "（会社未定）" ? "" : S.co };
     const fields = Object.fromEntries(Object.entries(row).filter(([c, x]) => x && !c.startsWith("_")));
-    row._added = true; row._nm = nm; queue(nm, { ...base, ...fields });
+    row._added = true; row._nm = nm; S.addNo.set(k, i + 1e4 * (S.drawNo || 0)); queue(nm, { ...base, ...fields });
     if (Object.keys(S.newRows).length >= S.blank - 1) S.blank += 10;   // 空き行が少なくなったら足す（次に描くとき）
   }
 }
@@ -132,7 +133,7 @@ function matched() {
   });
 }
 function render(keep) {
-  S.wait = false;
+  S.wait = false; S.drawNo = (S.drawNo || 0) + 1;
   // 足した空き行は空に戻す（足した人は上の行に出る）。足せなかった行は残す
   const has = new Set(S.list.map(p => HX.nameKey(p.名前)));
   S.newRows = Object.fromEntries(Object.values(S.newRows).filter(r => !(r._added && has.has(HX.nameKey(r._nm)))).map((r, i) => [i, r]));
@@ -151,7 +152,7 @@ function render(keep) {
   // 書いたあとの描き直しでは、いま出ている行をそのままの順に残す（ふりがなを入れると並びが変わる・最後の月で消える、を打っている最中に起こさない）。
   // 並べ直すのは、タブ・業者・検索・見せ方を変えたときと開き直したとき
   let rows = shown();
-  if (keep && S.keys) { const by = new Map(S.list.map(p => [HX.nameKey(p.名前), p])), old = new Set(S.keys); rows = [...S.keys.map(x => by.get(x)).filter(Boolean), ...rows.filter(p => !old.has(HX.nameKey(p.名前)))]; }
+  if (keep && S.keys) { const by = new Map(S.list.map(p => [HX.nameKey(p.名前), p])), old = new Set(S.keys); rows = [...S.keys.map(x => by.get(x)).filter(Boolean), ...rows.filter(p => !old.has(HX.nameKey(p.名前))).map((p, i) => [S.addNo.get(HX.nameKey(p.名前)) ?? 1e9 + i, p]).sort((a, b) => a[0] - b[0]).map(x => x[1])]; }
   S.keys = rows.map(p => HX.nameKey(p.名前));
   if (typeof coInfo === "function") coInfo();
   const now = ym(new Date()), dk = new Set(diffs.map(d => HX.nameKey(d.名前)));
