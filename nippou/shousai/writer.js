@@ -48,9 +48,10 @@ const wStore = {
 /* ---------- 用紙の中身 → 工事日報の行 ---------- */
 function rowOfDay(s, k, d, old) {
   const w = d.担当者, self = rowsOf(d).find(r => r && r[0] && nk(r[0]) === nk(w));
-  const ppl = (d.下 || []).filter(r => r && r[0] && nk(r[0]) !== nk(w)).map(r => masterName(r[0]));
+  const ppl = (d.下 || []).filter(r => r && r[0] && !noName(r[0]) && nk(r[0]) !== nk(w)).map(r => masterName(r[0]));
   const gai = new Map();
-  (d.外注 || []).forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co); g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(g.名前.length); });
+  // 名前がわからない人（1名・8名・（名前未定））は人数だけ足す。作業員の欄に書いた外注の「1名」も
+  [...(d.下 || []).filter(r => r && noName(r[0]) && r[12] && nk(r[12]) !== nk(SELF)), ...(d.外注 || [])].forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co); if (!noName(r[0])) g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(+g.人数 + rowNin(r)); });
   const mach = [...new Set((d.下 || []).filter(r => r && r[5] && Number(r[7]) > 0 && !/通勤/.test(r[5])).map(r => r[5] + (r[6] ? " " + r[6] : "")))];
   const L = (d.上 || []).filter(r => r && (r[1] || r[4])).map(r => ({ 予定: String(r[1] || ""), 報告: String(r[4] || "") }));
   const sh = self ? shiftOf(self, s) : s.勤務 === "夜" ? "夜" : "昼";

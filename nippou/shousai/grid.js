@@ -371,7 +371,7 @@ function createGrid(opt) {
   }
   let clip = null;   // 自分でコピーした範囲（点線の枠）
   function markClip(cut) {
-    clip = { r0: top(), c0: lef(), r1: bot(), c1: rig(), cut };
+    clip = { r0: top(), c0: lef(), r1: bot(), c1: rig(), cut, key: opt.clipKey ? opt.clipKey() : "", off: opt.pageOff ? opt.pageOff() : 0, text: selText() };
     const R = rectOf(clip.r0, clip.c0, clip.r1, clip.c1);
     let ant = el.querySelector(".xlant");
     if (!ant) { ant = document.createElement("div"); ant.className = "xlant"; el.appendChild(ant); }
@@ -393,7 +393,25 @@ function createGrid(opt) {
     row.push(cur); rows.push(row);
     return rows;
   }
+  // 右クリックの 切り取り・コピー・貼り付け（2026-12-30 ユーザー：貼り付けられない）。ブラウザーがクリップボードを使わせないときも、この表の中なら効くようにする
+  const sameText = (a, b) => String(a).replace(/\r\n?/g, "\n").replace(/\n$/, "") === String(b).replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  function clipNow() {   // 切り取った場所の、いまの中身
+    const d = clip.off - (opt.pageOff ? opt.pageOff() : 0), out = [];
+    for (let r = clip.r0; r <= clip.r1; r++) { const row = []; for (let c = clip.c0; c <= clip.c1; c++) row.push(opt.get(r + d, c)); out.push(row.join("\t")); }
+    return out.join("\r\n");
+  }
+  function menuCopy(cut) { const t = selText(); markClip(cut); try { navigator.clipboard.writeText(t).catch(() => { }); } catch (e) { } }
+  async function menuPaste() {
+    let t = null; try { t = await navigator.clipboard.readText(); } catch (e) { }
+    if (!t) t = clip ? clip.text : null;
+    if (t == null) { opt.toast && opt.toast("Ctrl+V で貼り付けてください"); return; }
+    pasteText(t);
+  }
   function pasteText(t) {
+    // 切り取ったあと、ほかの所（Excel など）でコピーした・別の日へ移った・元の場所の中身が変わった ときは、貼るだけ（元の場所は消さない）
+    if (clip && clip.cut && (!sameText(t, clip.text) || clip.key !== (opt.clipKey ? opt.clipKey() : "") || !sameText(clipNow(), clip.text))) unmarkClip();
+    if (clip && clip.cut && opt.cutPaste && opt.cutPaste(clip, top())) { unmarkClip(); return; }
+    if (clip && clip.cut && clip.off !== (opt.pageOff ? opt.pageOff() : 0)) unmarkClip();   // 別のページ：セルだけのときは貼るだけ
     const rows = parseTSV(t);
     const ch = [];
     const one = rows.length === 1 && rows[0].length === 1;
@@ -484,7 +502,7 @@ function createGrid(opt) {
     }
     e.preventDefault();
     if (st.edit) commit();
-    hideList(); unmarkClip();
+    hideList();   // 切り取りの印は消さない（2026-12-30：貼る所を押しただけで取り消され、コピーと同じ扱いになって移せなかった）。Esc で取り消し
     if (h.all) { st.ar = 0; st.ac = 0; st.r = nRows - 1; st.c = NC - 1; place(); }
     else if (h.col !== undefined) { st.ar = 0; st.r = nRows - 1; if (!e.shiftKey) st.ac = h.col; st.c = h.col; place(); st.drag = { col: true }; }
     else if (h.row !== undefined) { st.ac = 0; st.c = NC - 1; if (!e.shiftKey) st.ar = h.row; st.r = h.row; place(); st.drag = { row: true }; }
@@ -664,7 +682,7 @@ function createGrid(opt) {
     editing: () => !!st.edit,
     commit: () => commit(),
     editText: () => ed.value,
-    paste: pasteText, copyText: selText,
+    paste: pasteText, copyText: selText, menuCopy, menuPaste,
     showList
   };
 }

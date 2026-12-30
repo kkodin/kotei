@@ -11,6 +11,8 @@
 "use strict";
 const MOVE_FROM = "2026-11-01";
 const NONAME = "（名前未定）";
+// 詳細日報の人数だけの行（「1名」「8名」＝名前がわからない人・1行にまとめた会社。2026-12-30）。人数を返す。人の名前なら 0
+const ninOnly = v => { const m = String(v ?? "").normalize("NFKC").replace(/\s/g, "").match(/^(\d+)[名人]$/); return m ? Math.min(+m[1], 200) : 0; };
 const R = { 日報: null, 常用: null, app: null, files: {}, sites: null };
 // 詳細日報と同じ名前の比べ方（ファイル名 個人_<名前>_<年月>.json に使うので同じでないといけない）
 const pcNk = s => String(s ?? "").normalize("NFKC").replace(/株式会社|\(株\)|有限会社|\(有\)|合同会社|\(同\)/g, "").replace(/[\s　・]/g, "").toLowerCase();
@@ -124,9 +126,10 @@ function toShoshiki(r, base) {
     if (z) { row[9] = z.材料名 + (z.規格 ? " " + z.規格 : ""); row[10] = String(z.数量 || ""); row[15] = String(z.実費 || ""); }
     d.下.push(row);
   }
-  d.外注 = [];
+  d.外注 = []; const sums = new Map();   // 1行にまとめてあった人は、また1行の「8名」に戻す
   r.外注.forEach(w => {
     const one = nm => { const row = Array(16).fill(""); row[0] = nm; row[1] = w.始業 || ""; row[2] = w.終業 || ""; row[3] = w.工種 || ""; row[4] = w.残 || ""; row[12] = w.会社 || ""; row[14] = w.昼夜 || r.勤務; return row; };
+    if (!w.名前 && w.まとめ) { const k = [w.まとめ, w.会社, w.昼夜, w.始業, w.終業, w.工種, w.残].join("|"), q = sums.get(k), n = +w.人数 || 1; if (q) { q.n += n; q.row[0] = q.n + "名"; } else { const row = one(n + "名"); sums.set(k, { row, n }); d.外注.push(row); } return; }
     if (w.名前) d.外注.push(one(w.名前)); else for (let j = 0; j < (+w.人数 || 1); j++) d.外注.push(one(NONAME));   // 名前未定は人数分の行（集計で人数に数える）
   });
   d.車 = r.車.filter(carFilled).map(c => { const row = Array(12).fill(""); row[2] = c.区間 || ""; row[3] = c.燃料 || ""; row[5] = c.会社 || ""; row[6] = c.名前 || ""; row[7] = c.車両名 || ""; row[8] = c.車番 || ""; row[9] = c.メモ || ""; row[10] = c.所有者 || ""; row[11] = c.金額 || ""; return row; });
@@ -164,7 +167,8 @@ function fromShoshiki(b, s, k, file) {
     return m;
   });
   r.外注 = [];
-  (b.外注 || []).filter(z => z && z[0]).forEach(z => {
+  (b.外注 || []).filter(z => z && z[0]).forEach((z, zi) => {
+    const nin = ninOnly(z[0]); if (nin) { for (let j = 0; j < nin; j++) r.外注.push({ 会社: z[12] || "", 名前: "", 人数: "1", まとめ: "m" + zi, 昼夜: z[14] || sh, 始業: z[1] || "", 終業: z[2] || "", 工種: z[3] || "", 残: z[4] || "" }); return; }
     if (z[0] === NONAME) { r.外注.push({ 会社: z[12] || "", 名前: "", 人数: "1", 昼夜: z[14] || sh, 始業: z[1] || "", 終業: z[2] || "", 工種: z[3] || "", 残: z[4] || "" }); return; }
     r.外注.push({ 会社: z[12] || "", 名前: z[0], 昼夜: z[14] || sh, 始業: z[1] || "", 終業: z[2] || "", 工種: z[3] || "", 残: z[4] || "", 内容: 内容[z[0]] || "" });
   });
@@ -176,7 +180,7 @@ function fromShoshiki(b, s, k, file) {
 function rowOf(s, k, d, old) {
   const w = d.担当者, dn = (d.下 || []).filter(Boolean), self = dn.concat(d.外注 || []).find(r => r && r[0] && pcNk(r[0]) === pcNk(w));
   const gai = new Map();
-  (d.外注 || []).forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co); g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(g.名前.length); });
+  (d.外注 || []).forEach(r => { if (!r || !r[0]) return; const co = r[12] || "（会社不明）"; if (!gai.has(co)) gai.set(co, { 業者: co, 人数: "0", 名前: [] }); const g = gai.get(co), nin = r[0] === NONAME ? 1 : ninOnly(r[0]); if (!nin) g.名前.push({ 名前: r[0], 役: /職長/.test(r[3] || "") ? "職長" : "作業員" }); g.人数 = String(+g.人数 + (nin || 1)); });
   const L = (d.上 || []).filter(r => r && (r[1] || r[4])).map(r => ({ 予定: String(r[1] || ""), 報告: String(r[4] || "") }));
   const hon = isHon(s);
   const row = { ...(old || {}), id: (old && old.id) || uid(), 行先: hon ? "本社" : s.略称 || s.名前, コード: hon ? "" : s.コード || "", 始め: self ? self[1] || "" : "", 終わり: self ? self[2] || "" : "", 終日: false,

@@ -171,12 +171,12 @@ async function linkPull(s, k) {
   if (!news.length) return;
   const mach = news.some(x => x.t === "機") ? await kikaiDoc().catch(() => null) : null;
   if (site() !== s || UI.day !== k) return;
-  let n = 0;
+  let n = 0; const mine = [];
   news.forEach(x => {
     const d = ensureDay();
     if (x.t === "人" || x.t === "外") {
       const dup = rowsOf(d).some(r => r && r[0] && nk(r[0]) === nk(x.n) && shiftOf(r, s) === x.sh);
-      if (!dup) { const key = x.t === "人" ? "dn" : "gai"; linkPut(key, slotOf(d[ARR[key]] ||= [], 0), [[0, masterName(x.n)], [14, x.sh], ...(x.co ? [[12, x.co]] : [])]); n++; }
+      if (!dup) { const key = x.t === "人" ? "dn" : "gai"; const at = slotOf(d[ARR[key]] ||= [], 0); linkPut(key, at, [[0, masterName(x.n)], [14, x.sh], ...(x.co ? [[12, x.co]] : [])]); n++; if (key === "dn") mine.push((ensureDay().下 || [])[at]); }
     } else if (x.t === "予") {
       if (!d.上.some(r => r && String(r[1] || "").trim() === x.v.trim())) { linkPut("up", slotOf(d.上, 1), [[1, x.v]]); n++; }
     } else if (x.t === "報") {
@@ -188,7 +188,7 @@ async function linkPull(s, k) {
     }
     const dd = ensureDay(); (dd.連携 ||= {})[x.key] = 1;
   });
-  const dd = day(); if (dd) { dd.更新 = now(); save(); }
+  const dd = day(); if (dd) { mine.forEach(r => PULL.delete(r)); const mv = pullSelf(s, dd, new Set(mine)); dd.更新 = now(); save(); if (mv) refreshSheet(); }   // 自社の人は、いまの自社の続きへ（2026-12-30）
   if (n) toast(`工事日報に書いてある分を ${n}件 入れました`, 4000);
 }
 
@@ -382,7 +382,7 @@ async function linkCheck(s, k, tk) {
     const lack = hp.filter(n => !dn.has(nk(n)));
     if (lack.length) L.push(`配置表（${hai.版}）にいるのに、日報にいない人：${lack.join("、")}`);
     if (rows.length || hp.length) {
-      const hs = new Set(hp.map(nk)), other = names(rowsOf(d)).filter(n => !hs.has(nk(n)) && !tanto.some(t => nk(n).startsWith(t)));
+      const hs = new Set(hp.map(nk)), other = names(rowsOf(d)).filter(n => !noName(n) && !hs.has(nk(n)) && !tanto.some(t => nk(n).startsWith(t)));
       const where = n => { const x = (D.現場 || []).find(r => (r.作業員 || []).some(w => nk((w && w.氏名) || w) === nk(n))); return x ? `${n}（配置表は ${x.現場名}）` : (D.本社 || []).some(h => nk(h.氏名) === nk(n)) ? `${n}（配置表は 本社など）` : n; };
       if (other.length) L.push(`日報にいるのに、配置表（${hai.版}）のこの現場にいない人：${other.map(where).join("、")}`);
     }

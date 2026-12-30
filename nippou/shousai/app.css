@@ -645,3 +645,31 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 .wxc button:disabled { opacity: .25; }
 .wxc.drag { background: #ffe9b8; border-color: #d59a1c; }
 .wxNow { margin: 8px 0 0; }
+
+/* 会社ごとに入れる（2026-12-30） */
+#dCo { width: 720px; }
+#dCo h4 { margin: 14px 0 6px; font-size: 14px; }
+#dCo .coDay { margin: 0; }
+#dCo input { font: inherit; font-size: 16px; padding: 4px 6px; box-sizing: border-box; }
+.coCs { display: flex; flex-wrap: wrap; gap: 6px; }
+#dCo .coC { font-size: 14px; padding: 6px 10px; }
+#dCo .coC small { margin-left: 5px; opacity: .8; }
+#dCo .coC[aria-pressed="true"] { background: #1f4e79; color: #fff; }
+.coO { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.coO { white-space: nowrap; }
+.coO .hx-combo-field { flex: 0 1 300px; }
+.coL label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.coL .hx-combo-field { width: 200px; }
+.coL { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
+#dCo #coDec, #dCo #coInc { width: 40px; font-size: 18px; }
+#dCo .coNi { width: 60px; text-align: center; font-weight: bold; }
+#dCo .coT { width: 70px; text-align: center; }
+#dCo .coK { width: 150px; }
+#dCo .coSh { min-width: 40px; }
+#dCo .coSh.night { background: #dfe3f7; color: #26328c; font-weight: bold; }
+.coTb { width: 100%; margin-top: 10px; }
+.coTb td { padding: 3px 4px; }
+.coTb [data-cof="name"] { width: 100%; min-width: 110px; }
+.coSumL { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+.coSumL[hidden] { display: none; }
+.coTb tr.on td { background: #fff4c2; }
