@@ -286,13 +286,17 @@ let TAB_WHO = "", TAB_EMPTY = null;   // TAB_EMPTY：{ site, k, text } その人
 // 工事日報の行に出てくる人（記入者・参加者・予定の人・同じ現場の人）
 const rowPeople = (doc, r) => [...(r.本人 !== false && doc.名前 ? [doc.名前] : []), ...(r.人 || []), ...((r.予定 || {}).人 || []), ...(r.同行 || [])];
 async function tabDay(d) {
-  const who = VIEW_PERSON || (day() && String(day().担当者 || "").trim()) || TAB_WHO || entryWriter();
+  if (VB === "site") { TAB_EMPTY = null; setDay(d); return; }   // この現場の日報だけを見ているとき
+  const who = viewWho(), self = !!who && nk(who) === nk(myName());
+  if (who) VIEW_PERSON = who;
   TAB_EMPTY = null;
   if (WL.on && !WL.months.has(d.slice(0, 7)) && WL.early) { toast("日報を読み込んでいます。読み終わったら開きます", 6000); await WL.early; }   // 読む前に「日報はありません」と出さない
-  if (UI.detailView === "writer" || !who || !myName() || nk(who) === nk(myName())) { TAB_WHO = ""; setDay(d); return; }
-  TAB_WHO = who;
+  if (UI.detailView === "writer" || !who) { TAB_WHO = ""; setDay(d); return; }
+  TAB_WHO = self ? "" : who;
   // 1) 日報の書式で書いた日報（記入者 → 作業員の順。今の現場を先に）
-  const rank = x => (x.s.id === UI.site ? 0 : 2) + (x.w ? 0 : 1), hit = wPersonDays(who).filter(x => x.k === d).sort((a, b) => rank(a) - rank(b))[0];
+  const hit = vwDays(who, d, d)[0];   // その人が書いた日報が先
+  // 自分がまだ書いていない日：いまの現場の用紙で書き始められる。その日のその現場をほかの人が書いているなら、現場名が空の用紙
+  if (!hit && self) { const s = site(), x = s && s.日[d]; if (s && (hasData(x) || isHonPart(s) && nk(s.書き手) !== nk(who))) { detailSelectSite("", d); toast(`${who} さんの ${jpDate(d)} の日報はまだありません。書くときは現場名を押して選んでください`, 5000); } else setDay(d); return; }
   if (hit) { if (hit.s.id === UI.site) setDay(d); else { UI.detailView = "site"; detailSelectSite(hit.s.id, d); } return; }
   // 2) 工事日報の行（配置表の取り込みなど。まだ日報の書式で書いていない）→ その現場を開いて、上に工事日報の内容（見るだけ）
   let docs = []; try { docs = await nippouDocs(d.slice(0, 7)); } catch (e) { }
@@ -346,15 +350,15 @@ detailPickPerson = function (name, again) {
   closeDlg($("dPeople"));
   VIEW_PERSON = person.name;   // この人の日報を見る（日付タブもこの人の日報へ）
   const k = UI.day, pref = detailPeopleState.onlySite ? detailPeopleState.site : "", all = wPersonDays(person.name);
-  const ps = DB.現場.find(x => x.id === pref), inPref = x => x.s.id === pref || (isHonshaSite(ps) && isHonshaSite(x.s)), rank = x => (inPref(x) ? 0 : 2) + (x.w ? 0 : 1);
+  const ps = DB.現場.find(x => x.id === pref), inPref = x => x.s.id === pref || (isHonshaSite(ps) && isHonshaSite(x.s)), rank = x => (x.w ? 0 : 2) + (inPref(x) ? 0 : 1);   // その人が書いた日報が先（2026-12-30 ユーザー：書いた人別で見る）
+  VB = "who";
   const today = all.filter(x => x.k === k).sort((a, b) => rank(a) - rank(b));
   let hit = today[0], moved = false;
-  if (!hit) { const before = all.filter(x => x.k < k && (!pref || inPref(x))).sort((a, b) => b.k.localeCompare(a.k) || rank(a) - rank(b)); hit = before[0] || all.filter(x => x.k < k).sort((a, b) => b.k.localeCompare(a.k))[0]; moved = !!hit; }
-  if (!hit) { toast(`${person.name} さんの日報は、${jpDate(k)} とそれより前にはありません`, 5000); return; }
+  if (!hit) { const before = all.filter(x => x.k < k).sort((a, b) => (b.w - a.w) || b.k.localeCompare(a.k) || rank(a) - rank(b)); hit = before[0] || all.filter(x => x.k > k).sort((a, b) => (b.w - a.w) || a.k.localeCompare(b.k))[0]; moved = !!hit; }
+  if (!hit) { toast(`${person.name} さんの日報はありません`, 5000); return; }
   UI.detailWriter = person.name; UI.detailView = "site";
   detailSelectSite(hit.s.id, hit.k);
   if (moved) toast(`${person.name} さんの ${jpDate(k)} の日報はありません。いちばん近い ${jpDate(hit.k)}（${siteLabel(hit.s)}）を開きました`, 6000);
-  else if (today.length > 1) toast(`${person.name} さんはこの日 ${today.length} つの日報に入っています。ほかは現場名から開けます`, 5000);
   else if (!hit.w) toast(`${person.name} さんが作業員に入っている日報です（記入者：${hit.s.日[hit.k].担当者 || "未記入"}）`, 5000);
 };
 
@@ -394,14 +398,83 @@ function paintDayBar() {
   bar.innerHTML = L.length ? `<b>${esc(blankWho())} さんの ${jpDate(UI.day)} の日報があります。</b>押すと開きます： ${L.map(x => `<button type="button" data-sid="${esc(x.s.id)}">${esc(siteLabel(x.s))}</button>`).join(" ")}` : "";
   if (L.length === 1 && !BLANK_T) BLANK_T = setTimeout(openBlank, 0);
 }
-refreshSheet = function () { if (WL.on) earlySite(); wRS0(); paintWriterBar(); paintDayBar(); };
-// 現場名が空のときも日付のタブを出す（印は、記入者の日報がある日）
+refreshSheet = function () { if (WL.on) earlySite(); wRS0(); paintWriterBar(); paintDayBar(); paintViewBar(); };
+
+/* ================= だれの日報を見ているか（2026-12-30 ユーザー：基本は書いた人別で見る。その現場だけを追いたいときは、現場名を指定してこの現場の日報を見るようにする） =================
+   VB "who"（いつもこちらで開く）：日付タブ・日付の窓・前後の日報は、見ている人（viewWho）が書いた日報へ。現場が変わっても追う。書いた日報が無い日は、作業員で入っている日報。
+   VB "site"：いま開いている現場の日報だけ（だれが書いても）。上の帯のボタンか、「現場名を選ぶ」窓の「この現場の日報だけを見る」で切り替える。 */
+var VB = "who";
+function viewWho() {
+  const d = day(), w = d && hasData(d) && !d.仮 ? String(d.担当者 || "").trim() : "";
+  // 見ている人と関係のない日報を開いた（現場名から選んだ・検索から来たなど）：その日報を書いた人に替える
+  if (w && VIEW_PERSON && nk(VIEW_PERSON) !== nk(w) && !rowsOf(d).some(r => r && nk(r[0]) === nk(VIEW_PERSON))) VIEW_PERSON = w;
+  return VIEW_PERSON || w || TAB_WHO || entryWriter() || myName();
+}
+const NKM = new Map(), nkm = v => { let k = NKM.get(v); if (k === undefined) { if (NKM.size > 5000) NKM.clear(); NKM.set(v, k = nk(v)); } return k; };
+// a〜b の、その人の日報 [{ s, k, w }]（w＝書いた人）。日の順、同じ日は 書いたもの → いまの現場 の順
+function vwDays(name, a, b) {
+  const n = nk(name), out = []; if (!n) return out;
+  for (const s of DB.現場) for (const k of Object.keys(s.日 || {})) {
+    if (k < a || k > b || !/^\d{4}-\d{2}-\d{2}$/.test(k)) continue; const d = s.日[k]; if (!d || d.仮 || !hasData(d)) continue;
+    const w = nkm(d.担当者 || "") === n; if (w || rowsOf(d).some(r => r && r[0] && nkm(r[0]) === n)) out.push({ s, k, w, d });
+  }
+  const r = x => (x.w ? 0 : 2) + (x.s.id === UI.site ? 0 : 1); return out.sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : r(x) - r(y));
+}
+const vwOpen = x => { TAB_EMPTY = null; UI.detailView = "site"; detailSelectSite(x.s.id, x.k); };
+// 前・次の日報（いまの見かたで）
+detailStep = function (n) {
+  detailCommit(); const s = site(), who = viewWho();
+  let L = VB === "site" ? (s ? Object.keys(s.日).filter(k => hasData(s.日[k])).sort().map(k => ({ s, k })) : []) : vwDays(who, "0", "9");
+  if (VB === "who" && L.some(x => x.w)) L = L.filter(x => x.w || (s && x.s.id === s.id && x.k === UI.day));   // 書いた日報があれば、それだけを順に
+  const i = L.findIndex(x => s && x.s.id === s.id && x.k === UI.day), x = i >= 0 ? L[i + n] : n > 0 ? L.find(y => y.k > UI.day) : L.filter(y => y.k < UI.day).pop();
+  if (!x) { toast(`${VB === "site" ? "この現場" : who + " さん"}の${n > 0 ? "次" : "前"}の日報はありません`); return; }
+  if (VB === "who") VIEW_PERSON = who; vwOpen(x);
+};
+function setView(v) {
+  const who = viewWho(); if (v === "site" && !site()) { toast("先に現場名を押して、現場を選んでください", 4000); return; }
+  VB = v; TAB_EMPTY = null; if (v === "who") VIEW_PERSON = who;
+  refreshSheet(); toast(v === "site" ? `${siteLabel(site())} の日報だけを見ます。日付を押すと、だれが書いてもこの現場の日報を開きます` : `${who} さんの日報を見ます。日付を押すと、現場が変わってもこの人の日報を開きます`, 5000);
+}
+function paintViewBar() {
+  let bar = $("vwBar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "vwBar"; bar.className = "wrbar vwbar"; $("roBar").before(bar);
+    bar.onclick = e => { const b = e.target.closest("button"); if (!b) return; const v = b.dataset.vw;
+      if (v === "site" || v === "who") setView(v); else if (v === "person") detailOpenPeople("view"); else if (v === "prev" || v === "next") detailStep(v === "next" ? 1 : -1); else if (v === "month") siteMonthOpen();
+      else if (b.dataset.sid) { VIEW_PERSON = viewWho(); vwOpen({ s: { id: b.dataset.sid }, k: UI.day }); } }; }
+  const s = site(), who = viewWho(), step = `<span class="vwst"><button type="button" class="sub small" data-vw="prev">◀ 前の日報</button><button type="button" class="sub small" data-vw="next">次の日報 ▶</button></span>`;
+  bar.classList.toggle("bysite", VB === "site");
+  if (VB === "site" && s) { bar.innerHTML = `<b>現場：${esc(s.略称 || s.名前)}</b> の日報だけを見ています<button type="button" class="small" data-vw="who">書いた人の日報に戻る</button><button type="button" class="sub small" data-vw="month">この現場のひと月分</button>${step}`; return; }
+  const more = who ? vwDays(who, UI.day, UI.day).filter(x => !s || x.s.id !== s.id) : [];
+  bar.innerHTML = `<b>${who ? esc(who) + " さん" : "（名前が未入力）"}</b> の日報を見ています<button type="button" class="sub small" data-vw="person">人を替える</button>${s ? `<button type="button" class="sub small" data-vw="site">この現場の日報だけを見る</button>` : ""}${step}` +
+    (s && more.length ? `<div class="vwmore">この日のほかの日報：${more.map(x => `<button type="button" class="sub small" data-sid="${esc(x.s.id)}">${esc(siteLabel(x.s))}${x.w ? "" : "（作業員で参加）"}</button>`).join("")}</div>` : "");
+}
+/* 「現場名を選ぶ」窓：この現場の日報を書く・開く／この現場の日報だけを見る。見るだけのときは、その日の日報が無くても新しく作らない（いちばん近い日を開く） */
+let SITE_LOOK = false;
+function paintSiteLook() {
+  let el = $("siteLook"); if (!el) { el = document.createElement("div"); el.id = "siteLook"; el.className = "sitelook"; $("sitePinned").before(el);
+    el.onclick = e => { const b = e.target.closest("[data-look]"); if (b) { SITE_LOOK = b.dataset.look === "1"; paintSiteLook(); } }; }
+  el.innerHTML = [["0", "この日の日報を開く・書く"], ["1", "この現場の日報だけを見る"]].map(([v, t]) => `<button type="button" class="sub" data-look="${v}" aria-pressed="${String(SITE_LOOK === (v === "1"))}">${t}</button>`).join("");
+}
+const openSites0 = detailOpenSites;
+detailOpenSites = function () { SITE_LOOK = VB === "site"; paintSiteLook(); return openSites0.apply(this, arguments); };
+$("detailChooseSite").onclick = () => detailOpenSites();
+const pickSite1 = e => {
+  const b = e.target.closest("[data-select-site]"); if (!b) return;
+  const id = b.dataset.selectSite, k = UI.day; closeDlg($("dSite")); UI.detailView = "site"; TAB_EMPTY = null;
+  if (!SITE_LOOK) { VB = "who"; VIEW_PERSON = ""; TAB_WHO = ""; detailSelectSite(id); if (!day()) detailNewDay(UI.site, k); else refreshSheet(); return; }
+  VB = "site"; const s = DB.現場.find(x => x.id === id), L = s ? Object.keys(s.日).filter(x => hasData(s.日[x])).sort() : [];
+  const to = L.includes(k) ? k : L.filter(x => x < k).pop() || L.find(x => x > k) || k; detailSelectSite(id, to);
+  if (!L.length) toast("この現場の日報はまだありません", 4000); else if (to !== k) toast(`${jpDate(k)} の日報はありません。いちばん近い ${jpDate(to)} を開きました`, 5000);
+};
+$("siteResults").onclick = pickSite1; if ($("sitePinned")) $("sitePinned").onclick = pickSite1;
+// 日付のタブの印：書いた人別のときは、その人の日報がある日（薄い印＝作業員で参加しただけの日）。現場が空でも出す
 const wTabs0 = renderTabs;
 renderTabs = function () {
-  if (site()) return wTabs0();
-  const who = blankWho(), has = new Set(who ? wPersonDays(who).map(x => x.k) : []), [a, b] = period(UI.day), md = x => +x.slice(5, 7) + "/" + +x.slice(8);
+  if (VB === "site" && site()) return wTabs0();
+  const who = viewWho(), [a, b] = period(UI.day), has = new Map(), md = x => +x.slice(5, 7) + "/" + +x.slice(8);
+  vwDays(who, a, b).forEach(x => { if (!has.has(x.k)) has.set(x.k, []); has.get(x.k).push(x); });
   $("tabs").innerHTML = `<span class="per">${md(a)}〜${md(b)}</span>` + datesIn(a, b).map(x => { const w = wd(x);
-    return `<button data-d="${x}" class="${x === UI.day ? "on " : ""}${has.has(x) ? "has " : ""}${w === 0 ? "sun" : w === 6 ? "sat" : ""}" title="${jpDate(x)}(${WD[w]})">${+x.slice(8)}(${WD[w]})</button>`; }).join("");
+    return `<button data-d="${x}" class="${x === UI.day ? "on " : ""}${has.has(x) ? has.get(x)[0].w ? "has " : "has join " : ""}${has.has(x) && has.get(x)[0].d.サイン ? "signed " : ""}${w === 0 ? "sun" : w === 6 ? "sat" : ""}" title="${jpDate(x)}(${WD[w]})${has.has(x) ? "　" + esc(has.get(x).map(y => siteLabel(y.s) + (y.w ? "" : "（作業員で参加）")).join("、")) : ""}">${+x.slice(8)}(${WD[w]})</button>`; }).join("");
   const on = $("tabs").querySelector(".on"); on && on.scrollIntoView({ block: "nearest", inline: "nearest" });
 };   // 読み込み中に現場を替えたら、その現場のファイルも先に読む
 paintWriterBar();

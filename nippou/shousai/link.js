@@ -452,7 +452,7 @@ function siteMonthOpen(m) {
   $("eBody").onclick = e => {
     const b = e.target.closest("[data-smm]"); if (b) { siteMonthOpen(b.dataset.smm); return; }
     const tr = e.target.closest("[data-smk]"); if (!tr) return;
-    closeDlg($("dEdit")); UI.detailView = "site"; detailSelectSite(s.id, tr.dataset.smk);
+    closeDlg($("dEdit")); UI.detailView = "site"; VB = "site"; detailSelectSite(s.id, tr.dataset.smk);   // 現場の一覧から開いた：この現場の日報だけを見る
   };
 }
 /* ---------- 見るだけのとき、工事日報の行の中身を用紙に入れて見せる（2026-11-21 ユーザー：日報一覧の作業内容を作業日報に反映。

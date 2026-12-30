@@ -1,4 +1,4 @@
-/* 常用日報 Vr000（2026-10-31 たたき台）
+/* 常用日報 Vr001（2026-12-30。Vr000 は 2026-10-31 たたき台）
    元の Excel：元請の「作業日報」（1日1シート・A4 横・A〜P 列）
    ・元請業者 → 現場 を選ぶ。現場ごとに日報・作業員名簿・機材を持つ
    ・日報：日付（曜日は自動）・天気・気温・記入者・元請サイン（iPad・スマホだけ書ける）
@@ -1275,8 +1275,8 @@ function renderTabs() {
   const on = $("tabs").querySelector(".on"); on && on.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 $("tabs").addEventListener("click", e => { const b = e.target.closest("[data-d]"); if (b) tabDay(b.dataset.d); });   // 2026-11-21：ほかの人の日報を見ているときは、その人の日報へ（writer.js tabDay）
-$("tPrev").onclick = () => setDay(addD(period(UI.day)[0], -1));
-$("tNext").onclick = () => setDay(addD(period(UI.day)[1], 1));
+$("tPrev").onclick = () => tabDay(addD(period(UI.day)[0], -1));
+$("tNext").onclick = () => tabDay(addD(period(UI.day)[1], 1));
 
 function setDay(d) { if (UI.detailView === "writer") { detailWriterDate(d); return; } if (d !== UI.day) { askEmptyPages(); UI.pg = 0; } if (grids.dn && grids.dn.editing()) grids.dn.commit(); if (grids.up && grids.up.editing()) grids.up.commit(); if (grids.gai && grids.gai.editing()) grids.gai.commit(); if (grids.car && grids.car.editing()) grids.car.commit(); UI.day = d; saveUI(); showDayBtn(); refreshSheet(); if (!$("pSum").hidden) renderSum(); }
 function moveDay(n) { detailStep(n); }
@@ -2885,9 +2885,11 @@ function renderCal() {
   const [pa, pb] = period(UI.day);
   const h = ["日", "月", "火", "水", "木", "金", "土"].map((x, i) => `<b class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${x}</b>`);
   for (let i = 0; i < first.getDay(); i++) h.push("<span></span>");
+  // 書いた人別で見ているときは、その人の日報がある日に印（消す日を選ぶときは、いまの現場の日）
+  const byWho = VB === "who" && !calMode, who = byWho ? viewWho() : "", mineD = new Map(); if (byWho) vwDays(who, calYM + "-01", calYM + "-31").forEach(x => { if (!mineD.has(x.k)) mineD.set(x.k, x.d); });
   let cnt = 0;
   for (let d = 1; d <= n; d++) {
-    const k = `${y}-${pad(m)}-${pad(d)}`, w = wd(k), dd = s && s.日[k], has = hasData(dd);
+    const k = `${y}-${pad(m)}-${pad(d)}`, w = wd(k), dd = byWho ? mineD.get(k) : s && s.日[k], has = hasData(dd);
     if (has) cnt++;
     const ppl = has ? rowsN(dd).filter(r => r && r[0]).length : 0;
     // 人がいない記入済みの日は、何が書いてあるかを小さく出す（2026-11-17 ユーザー：何も書いていない土日が記入済みに見えた。実際は「休工」や燃料の行があった）
@@ -2897,7 +2899,7 @@ function renderCal() {
   }
   $("calGrid").innerHTML = h.join("");
   if (calMode === "del") { calSel.forEach(k => { const b = $("calGrid").querySelector(`[data-d="${k}"]`); if (b) b.classList.add("delsel"); }); $("calDelN").textContent = calSel.size ? `${calSel.size} 日を選んでいます：${[...calSel].sort().map(k => +k.slice(5, 7) + "/" + +k.slice(8)).join("・")}` : "日報の入っている日（●）を押して選んでください"; }
-  $("calInfo").textContent = s ? `${siteLabel(s)}　この月の記入済み ${cnt} 日` : "現場を選んでいません";
+  $("calInfo").textContent = byWho ? `${who || "（名前が未入力）"} さん　この月の日報 ${cnt} 日` : s ? `${siteLabel(s)}　この月の記入済み ${cnt} 日` : "現場を選んでいません";
 }
 $("inDay").onclick = () => openCal();
 $("calGrid").addEventListener("click", e => {
@@ -2913,18 +2915,18 @@ $("calGrid").addEventListener("click", e => {
     if (!s || !hasData(s.日[x])) { toast("日報が入っていない日です（● の日を選んでください）"); return; }
     closeDlg($("dCal")); copyPreview(x); return;
   }
-  closeDlg($("dCal")); setDay(b.dataset.d);
+  closeDlg($("dCal")); tabDay(b.dataset.d);
 });
 $("calPrev").onclick = () => { const [y, m] = calYM.split("-").map(Number); const d = new Date(y, m - 2, 1); calYM = ymd(d).slice(0, 7); renderCal(); };
 $("calNext").onclick = () => { const [y, m] = calYM.split("-").map(Number); const d = new Date(y, m, 1); calYM = ymd(d).slice(0, 7); renderCal(); };
-$("calToday").onclick = () => { closeDlg($("dCal")); setDay(ymd(new Date())); };
+$("calToday").onclick = () => { closeDlg($("dCal")); tabDay(ymd(new Date())); };
 // 記入済みの日へ飛ぶ（前・次）
-const filledDays = () => { const s = site(); return s ? Object.keys(s.日).filter(k => hasData(s.日[k])).sort() : []; };
-$("calPrevHas").onclick = () => { const k = filledDays().filter(x => x < UI.day).pop(); if (!k) { toast("前に記入済みの日はありません"); return; } closeDlg($("dCal")); setDay(k); };
-$("calNextHas").onclick = () => { const k = filledDays().find(x => x > UI.day); if (!k) { toast("後に記入済みの日はありません"); return; } closeDlg($("dCal")); setDay(k); };
+const filledDays = () => { const s = site(); if (VB === "who") return [...new Set(vwDays(viewWho(), "0", "9").map(x => x.k))]; return s ? Object.keys(s.日).filter(k => hasData(s.日[k])).sort() : []; };
+$("calPrevHas").onclick = () => { const k = filledDays().filter(x => x < UI.day).pop(); if (!k) { toast("前に記入済みの日はありません"); return; } closeDlg($("dCal")); tabDay(k); };
+$("calNextHas").onclick = () => { const k = filledDays().find(x => x > UI.day); if (!k) { toast("後に記入済みの日はありません"); return; } closeDlg($("dCal")); tabDay(k); };
 $("bPrevD").onclick = () => moveDay(-1);
 $("bNextD").onclick = () => moveDay(1);
-$("bToday").onclick = () => setDay(ymd(new Date()));
+$("bToday").onclick = () => tabDay(ymd(new Date()));
 document.querySelectorAll("#views button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(t) {
   UI.tab = t; saveUI();

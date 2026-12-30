@@ -683,3 +683,13 @@ a.btnlink { display: inline-block; padding: 3px 10px; border: 1px solid var(--he
 #dNf p { margin: 6px 0; font-size: 13px; }
 #dNf #nfMsg { color: #1f4e79; }
 .nfL { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; }
+/* だれの日報を見ているか（2026-12-30） */
+.vwbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.vwbar.bysite { background: #fff4e0; border-color: #e0b46a; }
+.vwbar button { margin-left: 0; }
+.vwbar .vwst { margin-left: auto; display: inline-flex; gap: 4px; }
+.vwbar .vwmore { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+#tabs button.join { color: #777; font-style: italic; background: #f7f7f7; }
+.sitelook { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.sitelook button[aria-pressed="true"] { background: #1f4e79; color: #fff; }
+@media print { .vwbar { display: none !important; } }
