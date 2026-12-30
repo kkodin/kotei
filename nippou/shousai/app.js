@@ -790,6 +790,7 @@ function applyCells(key, ch, noCheck) {
   }
   pushUndo();
   const d = ensureDay(), arr = (d[ARR[key]] ||= []), NC = key === "up" ? 5 : key === "gai" ? 15 : key === "car" ? 12 : SECS[key].length;
+  const coNewRow = isP && ch.length && ch.every(x => x.c === 12 && x.v && x.v === ch[0].v) && ch.some(x => { const o = arr[x.r]; return !(o && o[0]) && nk(o && o[12]) !== nk(x.v); }) ? ch[0].v : "";   // 会社名だけを入れた（名前はまだ）
   const touched = new Set(), fresh = new Set();   // fresh：いま名前（か会社）が入った人
   // 統合表では外注も画面の行数まで入力できる（旧外注欄の4行で止めない）。
   const gridPages = detailGridPageCount(d);
@@ -865,6 +866,7 @@ function applyCells(key, ch, noCheck) {
   function inMasterBefore(x, v) { return loose(v) !== loose(x.v); }   // そろえて別の言葉になった＝もう一覧にある
   if (YQ.length) setTimeout(askYure, 50);
   else if (NQ.length) setTimeout(askNew, 50);
+  if (coNewRow && nk(coNewRow) !== nk(SELF)) coLater(coNewRow);
 }
 // 高速・燃料：種類と往復の書き方をそろえる
 function carNorm(c, v) {
@@ -1403,17 +1405,32 @@ function openCo(comp) {
   coPick(comp || ""); openDlg($("dCo"));
   if (CO.comp) coFocusN();
 }
+/* 会社の欄に業者名を入れたら、人数と名前を入れる窓を開く（2026-12-30 ユーザー：業者名を入れたらフォームが開くはずが出てこなかった）。
+   外注だけ・名前がまだ無い行だけ。「足しますか」などの窓が出ているときは、それが閉じてから。窓を閉じれば、会社名だけの行がそのまま残る */
+let CO_T = 0;
+function coLater(comp) {
+  const id = UI.site, x = UI.day; clearTimeout(CO_T);
+  const go = () => {
+    if (UI.site !== id || UI.day !== x || $("pSheet").hidden) return;
+    if (document.querySelector("dialog[open]") || YQ.length || NQ.length) { CO_T = setTimeout(go, 150); return; }
+    const s = site(), hit = laborList(day() || {}).find(y => !y.r[0] && y.r[12] && nk(y.r[12]) === nk(comp));
+    if (s && hit && !(grids.dn && grids.dn.editing())) openCo(hit.r[12]);
+  };
+  CO_T = setTimeout(go, 80);
+}
 const coFocusN = () => setTimeout(() => { if ($("dCo").open) { $("coN").focus(); $("coN").select(); } }, 30);
 function coLeaveOk() { return !CO || !CO.dirty || confirm(`${CO.comp} に書いた分は、まだ日報に入っていません。入れずにやめますか？`); }
 function coPick(comp) {
   const s = site(), d = day() || {};
   const mine = comp ? coMine(d, comp, s) : [];
   CO.comp = comp; CO.dirty = false; CO.snap = comp ? coSnap(d, comp, s) : "";
-  CO.rows = mine.flatMap(x => { const r = x.r, one = () => ({ o: r, name: noName(r[0]) ? "" : r[0] || "", sh: shiftOf(r, s), st: r[1] || "", en: r[2] || "", kou: r[3] || "" }); return Array.from({ length: Math.max(1, Math.min(60, rowNin(r))) }, one); });
+  const bare = r => !r[0] && !r[1] && !r[2] && !r[3];   // 会社名だけの行（昼夜・時間は下の共通から入れる）
+  CO.rows = mine.flatMap(x => { const r = x.r, one = () => ({ bare: bare(r), o: r, name: noName(r[0]) ? "" : r[0] || "", sh: shiftOf(r, s), st: r[1] || "", en: r[2] || "", kou: r[3] || "" }); return Array.from({ length: Math.max(1, Math.min(60, rowNin(r))) }, one); });
   CO.sum = mine.some(x => rowNin(x.r) > 1); $("coSumL").hidden = !comp || nk(comp) === nk(SELF);
   // 共通：もう入っていればその1人目、まだならこの日の最後の人の昼夜とその定時
-  const last = laborList(d).pop(), sh = CO.rows[0] ? CO.rows[0].sh : last ? shiftOf(last.r, s) : s.勤務 === "夜" ? "夜" : "昼", [ts, te] = teiji(s, sh);
-  CO.com = CO.rows[0] ? { sh, st: CO.rows[0].st || ts, en: CO.rows[0].en || te, kou: "" } : { sh, st: ts, en: te, kou: "" };
+  const last = laborList(d).filter(x => x.r[0]).pop(), first = CO.rows.find(r => !r.bare), sh = first ? first.sh : last ? shiftOf(last.r, s) : s.勤務 === "夜" ? "夜" : "昼", [ts, te] = teiji(s, sh);
+  CO.com = { sh, st: first && first.st || ts, en: first && first.en || te, kou: "" };
+  CO.rows.forEach(r => { if (r.bare) Object.assign(r, { sh, st: CO.com.st, en: CO.com.en }); });
   $("coBody").hidden = !comp; $("coOk").disabled = !comp;
   const ws = comp ? colWords("dn", 0, Object.assign(Array(16).fill(""), { 12: comp })) : [], n = new Map();
   Object.values(s.日).forEach(dd => rowsOf(dd).forEach(r => r && r[0] && n.set(nk(r[0]), (n.get(nk(r[0])) || 0) + 1)));
