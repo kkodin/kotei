@@ -264,7 +264,7 @@ function createGrid(opt) {
     if (!opt.list || !editable(st.c)) return;
     if (cols[st.c].k === "time") { startEdit("edit", undefined, true); return; }
     const items = opt.list(st.c);
-    if (!items.length) { opt.toast && opt.toast("この列にはまだ候補がありません"); return; }
+    if (!items.length) { opt.toast && opt.toast((opt.emptyNote && opt.emptyNote(st.c)) || "この列にはまだ候補がありません"); return; }
     const A = rectOf(st.r, st.c, st.r, st.c), wide = items.length >= 10;
     st.list = { items, i: Math.max(0, items.indexOf(opt.get(st.r, st.c))) };
     listBox.classList.toggle("wide", wide);

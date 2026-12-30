@@ -399,7 +399,7 @@ const SUM_EMP = "社員", SUM_WRK = "作業員（自社）", SUM_NONE = "（会�
 function sumGroupOf(r) {
   const co = String(r[12] || "").trim() || companyOf(r[0]);
   if (!co) return SUM_NONE;
-  if (co !== SELF && co !== OLD_SELF) return co;
+  if (co !== SELF && co !== OLD_SELF) return coWrite(co);
   const p = pplOf(r[0]), k = nk(r[0]);
   return (p ? p.区分 === "社員" : MS.社員.some(n => nk(n) === k)) ? SUM_EMP : SUM_WRK;
 }
@@ -442,7 +442,23 @@ function redo() { if (!canEdit()) return; const sn = REDO.pop(); if (!sn) return
    ・「現場・名簿」の「名前一覧・会社の振り分け」で、日報に出てくる名前をまとめて振り分け、日報に入れる。CSV（名前,会社）でも読める。 */
 // 共有の名簿で今の月に出してよい人（2026-12-04：作業員・業者はマスター／名簿で直して、みんなで共有）
 function livePeople() { const m = ymd(new Date()).slice(0, 7); return ((window.PPL && PPL.list) || []).filter(p => p && p.名前 && HX.activeOn(p, m)); }
-function companyOf(name, s = site()) {
+/* 会社の書き方をそろえる（2026-12-30 ユーザー：業者を追加済みなのに、作業員の候補がありませんとなる）。名簿は「株式会社○○」、日報は「○○」と書き方がちがうことがある。
+   同じ会社（nk：株式会社・(株) などと空白を除いて同じ）なら、この現場の日報でいちばん多い書き方 → 会社一覧 → 配置表 → 共有の業者 の順に寄せる */
+let CW = { id: null, t: 0, m: new Map() };
+function coWrite(c, s = site()) {
+  if (!c || c === SELF) return c;
+  const id = (s && s.id) || "";
+  if (CW.id !== id || Date.now() - CW.t > 2000) {
+    const n = new Map(), m = new Map(), put = v => { v = String(v || "").trim(); const k = nk(v); if (k && !m.has(k)) m.set(k, v); };
+    Object.values((s && s.日) || {}).forEach(d => rowsOf(d).forEach(r => { if (r && r[12]) n.set(r[12], (n.get(r[12]) || 0) + 1); }));
+    [...n].sort((a, b) => b[1] - a[1]).forEach(x => put(x[0]));
+    [...(DB.会社一覧 || []), ...MS.外注業者, ...((window.PPL && PPL.外注) || [])].forEach(put);
+    CW = { id, t: Date.now(), m };
+  }
+  return CW.m.get(nk(c)) || c;
+}
+function companyOf(name, s = site()) { return coWrite(companyOf0(name, s), s); }
+function companyOf0(name, s) {
   const k = nk(name); if (!k || noName(name)) return "";
   // 共有の名簿が先（外注はその会社、社員・従業員は自社）。無ければ今までどおり現場の名前一覧・配置表の名簿
   const p = pplOf(name); if (p && !p.外す) { if (p.区分 === "外注") { if (p.会社) return p.会社; } else return SELF; }
@@ -701,7 +717,7 @@ function inMaster(key, c, v, s) {
   const k = loose(v); if (!k) return true;
   const has = list => list.some(x => loose(x) === k);
   if (key === "up" || c === 3) return has(siteKou(s));
-  if (c === 0) return has(people().map(p => p.n)) || has(s.作業員.map(w => w.名前));
+  if (c === 0) return has(people().map(p => p.n)) || has(s.作業員.map(w => w.名前)) || !!pplOf(v);   // 共有の名簿にいる人は「足しますか」と聞かない
   if (c === 12 || c === 13) return has(owners(s));
   if (c === 5) return has(MS.機械.map(m => m.名前)) || DB.現場.some(x => has(x.機材.map(m => m.名前)));
   if (c === 9) return !!itemPrice(s, ["材料", "通勤費"], v, "", "", "") || (s.単価 || []).some(p => (p.区分 === "材料" || p.区分 === "通勤費") && loose(p.名前) === k);
@@ -951,13 +967,13 @@ function colWords(key, c, row) {
   const s = site(); if (!s) return [];
   // 会社を先に入れた行は、その会社の人だけを出す（2026-11-17 ユーザー：会社から絞る流れ）。合う人がいなければ空（他社・自社を出さない）
   if (key === "dn" && c === 0 && row && row[12]) {
-    const want = loose(row[12]), pool = new Set();
+    const want = nk(row[12]), pool = new Set(), here = new Set();   // nk：「株式会社」のあり・なしは同じ会社
     s.作業員.forEach(w => w.名前 && pool.add(masterName(w.名前)));
     DB.現場.forEach(x => (x.作業員 || []).forEach(w => w.名前 && pool.add(masterName(w.名前))));
     MS.社員.forEach(n => n && pool.add(n)); MS.従業員.forEach(n => n && pool.add(n)); /* 外注業者は会社欄で選ぶ */
     livePeople().forEach(p => pool.add(p.名前));   // 共有の名簿（名簿の画面で業者ごとに足した作業員も）
-    for (const dd of Object.values(s.日)) (dd[ARR[key]] || []).forEach(r => r && r[0] && pool.add(r[0]));
-    return [...pool].filter(n => isWorkerName(n) && loose(companyOf(n, s) || "") === want).sort((a, b) => a.localeCompare(b, "ja"));
+    for (const dd of Object.values(s.日)) rowsOf(dd).forEach(r => { if (!r || !r[0] || noName(r[0])) return; pool.add(r[0]); if (r[12] && nk(r[12]) === want) here.add(nk(r[0])); });   // この現場でその会社として書いた人も
+    return [...pool].filter(n => isWorkerName(n) && (nk(companyOf(n, s) || "") === want || (here.has(nk(n)) && !pplOf(n)))).sort((a, b) => a.localeCompare(b, "ja"));
   }
   const cnt = new Map(), add = (v, w = 1) => { if (v) cnt.set(v, (cnt.get(v) || 0) + w); };
   if (key === "dn" && c === 0) {
@@ -974,7 +990,7 @@ function colWords(key, c, row) {
     Object.values(s.日).forEach(dd => rowsOf(dd).forEach(r => r && inc(r[12], 1)));
     const top = [...used.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")).map(x => x[0]);
     const rest = companies(s).filter(x => !used.has(x)).sort((a, b) => a.localeCompare(b, "ja"));
-    return [...top, ...rest];
+    const seen = new Set(); return [...top, ...rest].filter(x => { const k = nk(x); if (seen.has(k)) return false; seen.add(k); return true; });   // 書き方だけちがう同じ会社は1つに
   }
   if (key === "dn" && c === 13) owners(s).forEach(x => add(x, 100));
   if (key === "dn" && c === 6) { s.機材.forEach(m => add(m.規格, 100)); MS.機械.forEach(m => add(m.規格, 50)); }
@@ -1069,6 +1085,7 @@ function buildSheet() {
       bad: (c, raw, v) => cols[c].k === "time" && String(raw).trim() && !/^(1?\d|2[0-4]):[0-5]\d$/.test(v) ? `「${raw}」は時刻として読めません（例：2100 → 21:00）` : "",
       // 作業内容（上の欄）は自由記入だけ：選択肢・補い・▾ は出さない（2026-10-31 ユーザー）
       complete: (c, v) => { if (key === "up" || ["time", "num", "hrs", "nin"].includes(cols[c].k)) return null; const lv = v.toLowerCase(), ws = colWords(key, di(key, c), curRow(key)).filter(w => !candidateHidden(key, di(key, c), w)); if (ws.some(x => x.toLowerCase() === lv)) return null; return ws.find(x => x.toLowerCase().startsWith(lv) && x.length > v.length) || null; },   // Excel と同じく、同じ言葉があれば補わない
+      emptyNote: c => { const w = key !== "up" && di(key, c) === 0 && (curRow(key) || [])[12]; return w ? `「${w}」の人は名簿にいません。名前を打つと入れられます` : ""; },
       list: c => key === "up" ? [] : colWords(key, di(key, c), curRow(key)).filter(v => !candidateHidden(key, di(key, c), v)),
       hideCandidate: (c, v) => hideGridCandidate(key, di(key, c), v),
       pick: (c, value, done, byBtn) => {
@@ -2271,6 +2288,9 @@ async function loadPeople(kotei) {
   PPL = { list, map: new Map(list.map(p => [HX.nameKey(p.名前), p])), 外注: gai, 読んだ: now() };
   try { localStorage.setItem(PKEY, JSON.stringify({ list, 外注: gai, 読んだ: PPL.読んだ })); } catch (e) {}
 }
+// 名簿の画面で足した人を、この画面に戻ったときに読み直す（前は30分ごと。1分以内に読んでいれば読まない）
+let PPL_T = Date.now();
+document.addEventListener("visibilitychange", () => { if (document.hidden || Date.now() - PPL_T < 60000 || !mstStore()) return; PPL_T = Date.now(); loadPeople().catch(e => console.warn("共有の名簿", e)); });
 function pplOf(name) { return (window.PPL && PPL.map && PPL.map.get(HX.nameKey(name))) || null; }
 // 名前一覧の人を共有の名簿に入れる。共有の名簿にいない人は、会社が分かるときだけ足す（自社は 従業員、ほかは 外注）
 function shareChange(w, fields) {
