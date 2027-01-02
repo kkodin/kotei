@@ -105,10 +105,10 @@ const companyOfPerson = n => { const p = S.people.find(x => nk(x.名前) === nk(
 // 現場の候補。2026-11-18 ユーザー：候補が多くてわかりにくい → 現場一覧・マスタ・全体工程の同じ現場は1つにまとめる
 // （名前がほぼ同じ＝片方がもう片方を含む ものも同じ現場。名前は現場一覧 → マスタ → 全体工程 の順で先に出たもの）
 const sameSite = (a, b) => { a = nk(a); b = nk(b); return !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a)))); };
-function siteNames() {
-  const out = [];
+function siteNames(候) {   // 候＝選ぶ窓に出すとき。マスターで 完了・削除 にした現場を除く（2027-01-02）
+  const out = [], 隠 = 候 && HX.genbaMark ? HX.genbaMark(S.印, S.genba) : () => "";
   const add = (名前, 元請, 元, x0) => {
-    if (!名前) return;
+    if (!名前 || 隠(x0 || { 名前 })) return;
     let x = out.find(s => sameSite(s.名前, 名前));
     if (!x) { x = { 名前, 元請: "", 元: [], 工期自: "", 工期至: "" }; out.push(x); }
     if (元請 && !x.元請) x.元請 = 元請;
@@ -116,15 +116,15 @@ function siteNames() {
     if (x0 && x0.工期自 && !x.工期自) { x.工期自 = x0.工期自; x.工期至 = x0.工期至 || ""; }
   };
   S.genba.forEach(g => add(g.名前 || g.正式名, g.元請 || "", "現場一覧", g));
-  S.M.現場.forEach(s => add(s.名前, s.元請 || "", "マスタ"));
-  S.sites.forEach(s => add(s.名前, "", "工程"));
+  S.M.現場.forEach(s => add(s.名前, s.元請 || "", "マスタ", 候 && { 名前: s.名前, 略称: s.略称, コード: s.コード }));
+  S.sites.forEach(s => add(s.名前, "", "工程", 候 && { 名前: s.名前, コード: s.コード }));
   return out;
 }
 // その日に全体工程表で工程がある現場か（休みの日は除く）
 const workingOn = (name, k) => S.sites.some(s => sameSite(s.名前, name) && (s.バー || []).some(b => b.開始 <= k && k <= b.終了 && !(b.休み || []).includes(k)));
 // 現場を選ぶ窓のまとまり：その日に工程がある → 前に書いた → 工期中 → ほか（押したときだけ出す）。元請を選んでいれば、その元請の現場だけを上に
 function siteGroups(r) {
-  const all = siteNames(), k = r.日付, seen = new Set(), sub = s => s.元請 || "";
+  const all = siteNames(true), k = r.日付, seen = new Set(), sub = s => s.元請 || "";
   const moto = r.元請 && S.autoMoto !== r.id ? r.元請 : "";   // 現場を選んだときに自動で入った元請では絞らない（選び直しやすく）
   const take = (name, list, fold) => { const items = list.filter(s => !seen.has(s)); items.forEach(s => seen.add(s)); return items.length ? { name, fold, items: items.map(s => ({ v: s.名前, sub: sub(s) })) } : null; };
   const pool = moto ? all.filter(s => nk(s.元請) === nk(moto)) : all;
@@ -138,7 +138,7 @@ function siteGroups(r) {
   if (moto) g.push(take("ほかの元請の現場", all, true));
   return g.filter(Boolean);
 }
-const motoList = () => [...new Set(siteNames().map(s => s.元請).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
+const motoList = () => [...new Set(siteNames(true).map(s => s.元請).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
 // 使ったことのある値（このブラウザの保存から）：材料名・区間・工種 など
 function usedVals(list, f) { const set = new Set(); recs().forEach(r => (r[list] || []).forEach(x => x[f] && set.add(x[f]))); return [...set]; }
 
@@ -1160,8 +1160,9 @@ function seedDemo() {   // 試し：作りものの名前・会社（公開の�
 }
 async function load(kst, mst, kk) {
   const opt = p => p.then(x => x ? x.data : null).catch(e => { console.warn(e); return null; });
-  const [m, base, fix, ret, cars, genba, kado, files] = await Promise.all([opt(kst.get("マスタ.json")), opt(mst.get("人.json")), opt(mst.get("人_手直し.json")), opt(kst.get("退職者.json")), opt(kst.get("自社車両.json")),
-    kk ? opt(kk.get("現場一覧.json")) : null, kk ? opt(kk.get("稼働データ.json")) : null, kst.list().catch(() => [])]);
+  const [m, base, fix, ret, cars, genba, kado, files, 印] = await Promise.all([opt(kst.get("マスタ.json")), opt(mst.get("人.json")), opt(mst.get("人_手直し.json")), opt(kst.get("退職者.json")), opt(kst.get("自社車両.json")),
+    kk ? opt(kk.get("現場一覧.json")) : null, kk ? opt(kk.get("稼働データ.json")) : null, kst.list().catch(() => []), opt(mst.get("現場_手直し.json"))]);
+  S.印 = 印;
   S.M = { 社員: (m && m.社員) || [], 従業員: (m && m.従業員) || [], 外注業者: (m && m.外注業者) || [], 現場: (m && m.現場) || [],
     機械: ((kado && kado.機械) || []).filter(x => x && x.名前 && !x.使わない).map(x => ({ id: x.id, 名前: x.名前, 規格: x.規格 || "", 分類: x.分類 || "" })),
     車両: ((cars && cars.車両) || []).filter(x => x && x.車両名).map(x => ({ 車両名: x.車両名, 車番: x.車番 || x.登録番号 || "" })) };
@@ -1175,7 +1176,7 @@ async function load(kst, mst, kk) {
   const names = files.map(f => f.name).filter(n => /^現場_.+\.json$/.test(n));
   const got = [];
   for (let i = 0; i < names.length; i += 8) got.push(...await Promise.all(names.slice(i, i + 8).map(n => opt(kst.get(n)))));
-  S.sites = got.filter(s => s && s.名前).map(s => ({ 名前: s.名前, 段: s.段 || [], バー: s.バー || [] }));
+  S.sites = got.filter(s => s && s.名前).map(s => ({ 名前: s.名前, コード: s.コード || "", 段: s.段 || [], バー: s.バー || [] }));
 }
 async function start() {
   if ($("ver").textContent.includes("スマホ 12/25 06:33")) $("ver").textContent = "開発中";

@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>マスター</title>
 <link rel="icon" href="../nippou/icon-192.png">
-<link rel="stylesheet" href="app.css?v=202612040229">
+<link rel="stylesheet" href="app.css?v=202701021705">
 </head>
 <body>
 <header id="bar">
   <button type="button" class="appTitle" data-appmenu title="ほかのアプリへ（同じ窓で開きます）">マスター</button>
   <span class="right">
     <span id="who" class="ver"></span>
-    <span class="ver">マスター 12/04 02:29</span>
+    <span class="ver">マスター 01/02 17:05</span>
   </span>
 </header>
 
@@ -25,14 +25,12 @@
   <nav class="kinds" id="kinds"></nav>
   <div class="tools">
     <div class="tabs" id="tabs">
-      <button type="button" data-f="all" class="on">全部</button>
-      <button type="button" data-f="fix">直した・足した</button>
-      <button type="button" data-f="out">外した</button>
     </div>
     <input id="q" type="search" placeholder="名前・コードで探す" autocomplete="off">
     <button id="bAdd" type="button" class="pri">＋ 足す</button>
   </div>
   <p id="info" class="info"></p>
+  <div class="marks" id="marks" hidden><span id="marksMsg" role="status"></span><button type="button" id="marksOk" class="pri">保存する</button><button type="button" id="marksNo">やめる</button></div>
   <div class="tblwrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
 </main>
 
@@ -46,12 +44,12 @@
 
 <!-- 共通の部品（設定・サインイン・読み書き・アプリの行き来・マスタ） -->
 <script src="../common/lib/msal-browser.min.js"></script>
-<script src="../common/config.js?v=202612040229"></script>
-<script src="../common/auth.js?v=202612040229"></script>
-<script src="../common/store.js?v=202612040229"></script>
-<script src="../common/apps.js?v=202612040229"></script>
-<script src="../common/appmenu.js?v=202612040229"></script>
-<script src="../common/master.js?v=202612040229"></script>
-<script src="app.js?v=202612040229"></script>
+<script src="../common/config.js?v=202701021705"></script>
+<script src="../common/auth.js?v=202701021705"></script>
+<script src="../common/store.js?v=202701021705"></script>
+<script src="../common/apps.js?v=202701021705"></script>
+<script src="../common/appmenu.js?v=202701021705"></script>
+<script src="../common/master.js?v=202701021705"></script>
+<script src="app.js?v=202701021705"></script>
 </body>
 </html>

@@ -52,3 +52,7 @@ tr.out td { color: var(--mut); text-decoration: line-through; }
 /* 日付欄は字の幅より狭くしない（幅を決め打ちすると BIZ UDPゴシック等で 2026/12/14 の末尾が切れる・2026-11-28） */
 input[type=date],input[type=month],input[type=time],input[type=datetime-local],input[type=week]{min-width:max-content!important;}
 a.tolink { font-size: 13px; color: #1f3a5f; white-space: nowrap; }
+/* 完了・削除のチェック（2027-01-02） */
+th.ck, td.ck { min-width: 54px; width: 54px; padding: 0; text-align: center; } td.ck label { display: flex; align-items: center; justify-content: center; min-height: 34px; cursor: pointer; } td.ck input { width: 20px; height: 20px; margin: 0; }
+tr.done td { color: var(--mut); }
+.marks { position: sticky; top: 46px; z-index: 4; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 12px; background: #fff8ec; border: 1px solid #e2c08a; border-radius: 8px; font-weight: 600; } .marks[hidden] { display: none; }

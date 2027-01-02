@@ -2305,12 +2305,22 @@ function mstStore() {
   if (DEMO) return HX.demoStore("jouyou_demo_master", "マスタ/");
   return msalApp && msalApp.getActiveAccount() ? HX.store(msalApp, "kotei", "マスタ") : null;
 }
+/* マスターで 完了・削除 にした現場（2027-01-02 利用者の指示）。現場の候補に出さないためだけに使い、日報・現場の設定は変えない。読めないときは前に読んだ分 */
+let GMK = null, GMF = null; try { GMK = JSON.parse(localStorage.getItem("jouyou_genbamark_v1")); } catch (e) {}
+async function loadGenbaMark(st) {
+  const f = await st.get("現場_手直し.json").catch(() => undefined); if (f === undefined) return;
+  const a = JSON.stringify(GMK || null); GMK = f && f.data; GMF = null; if (JSON.stringify(GMK || null) === a) return;
+  try { localStorage.setItem("jouyou_genbamark_v1", JSON.stringify(GMK)); } catch (e) {}
+  if (typeof renderPickers === "function" && !busyEditing()) renderPickers();
+}
+function genbaMarkOf(s) { if (!HX.genbaMark || !GMK || isHonshaSite(s)) return ""; if (!GMF || GMF.src !== MS.現場) { GMF = { src: MS.現場, f: HX.genbaMark(GMK, MS.現場) }; } return GMF.f(s); }
 async function loadPeople(kotei) {
   const st = mstStore(); if (!st) return;
   const [b, f, g] = await Promise.all(["人.json", "人_手直し.json", "外注_手直し.json"].map(n => st.get(n).catch(() => null)));
   const list = HX.people(b && b.data, f && f.data, null);
   const gai = HX.liveRows(HX.gaichu(kotei || { 外注業者: MS.外注業者 }, b && b.data, g && g.data)).map(r => r.名前);
   PPL = { list, map: new Map(list.map(p => [HX.nameKey(p.名前), p])), 外注: gai, 読んだ: now() };
+  await loadGenbaMark(st);
   try { localStorage.setItem(PKEY, JSON.stringify({ list, 外注: gai, 読んだ: PPL.読んだ })); } catch (e) {}
 }
 // 名簿の画面で足した人を、この画面に戻ったときに読み直す（前は30分ごと。1分以内に読んでいれば読まない）

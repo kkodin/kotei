@@ -236,7 +236,8 @@ function withRoster(M, w) {
     外注作業員: (w.外注 || []).filter(x => x && x.名前).map(x => ({ 会社: x.会社 || "", 名前: x.名前 })) };
 }
 async function loadMasters() {
-  const [m, s, w, ret] = await Promise.all([koteiStore.get("マスタ.json").catch(() => null), kikaiStore.get("現場一覧.json").catch(() => null), koteiStore.get("作業員名簿.json").catch(() => null), koteiStore.get("退職者.json").catch(() => null), loadKotei()]);
+  const [m, s, w, ret, , 印] = await Promise.all([koteiStore.get("マスタ.json").catch(() => null), kikaiStore.get("現場一覧.json").catch(() => null), koteiStore.get("作業員名簿.json").catch(() => null), koteiStore.get("退職者.json").catch(() => null), loadKotei(), koteiStore.get("マスタ/現場_手直し.json").catch(() => undefined)]);
+  if (印 !== undefined) S.印 = 印 && 印.data;   // マスターで 完了・削除 にした現場（候補に出さない。2027-01-02）
   if (m) S.M = { ...withRoster({ 社員: m.data.社員 || [], 従業員: m.data.従業員 || [], 外注業者: m.data.外注業者 || [] }, w && w.data), 退職: Object.fromEntries(((ret && ret.data.人) || []).map(x => [nk(x.名前), x.最後の月])) };
   if (s) S.sites = (s.data.現場 || []).filter(x => x && (x.名前 || x.正式名));
   if (S.kikai) { const ms = (S.kikai.機械 || []).filter(m => !m.使わない); S.M.機械 = [...new Set(ms.map(machName))]; S.M.機械分類 = Object.fromEntries(ms.map(m => [machName(m), m.分類 || "その他"])); }
@@ -246,7 +247,7 @@ async function loadMasters() {
     else if (cur) { const c = cur.data; S.M = { 社員: c.社員 || [], 従業員: c.従業員 || [], 外注業者: c.外注業者 || [], 外注作業員: c.外注作業員 || [], 退職: c.退職 || {}, 機械: S.kikai ? S.M.機械 : (c.機械 || []), 機械分類: S.kikai ? S.M.機械分類 : (c.機械分類 || {}) }; S.sites = (c.現場 || []).filter(x => x && (x.名前 || x.正式名)); }
     else if (!m) throw new Error("名簿がまだありません（工程データを読める人が一度開くと作られます）");
   }
-  try { localStorage.setItem("nippou_master_v3", JSON.stringify({ M: S.M, sites: S.sites })); } catch (e) { }
+  try { localStorage.setItem("nippou_master_v3", JSON.stringify({ M: S.M, sites: S.sites, 印: S.印 })); } catch (e) { }
 }
 // 工程データを読めた人が開いたとき：名簿.json を今のマスタに合わせる（変わっていなければ書かない）。現場一覧を読めなかったら現場は前の写しのまま
 async function saveRoster(cur, gotSites) {
@@ -267,7 +268,7 @@ async function loadKotei() {
   } catch (e) { }
   try { const r = await kikaiStore.get("稼働データ.json"); S.kikai = r ? r.data : null; } catch (e) { S.kikai = null; }
 }
-function cachedMasters() { try { const c = JSON.parse(localStorage.getItem("nippou_master_v3")); if (c) { S.M = c.M; S.sites = c.sites; } } catch (e) { } }
+function cachedMasters() { try { const c = JSON.parse(localStorage.getItem("nippou_master_v3")); if (c) { S.M = c.M; S.sites = c.sites; S.印 = c.印; } } catch (e) { } }
 const people = () => [...S.M.社員, ...S.M.従業員];
 // 退職した人（工程データ\退職者.json：{ 人: [{ 名前, 最後の月 }] }）。最後の月の次の月から、候補・人別・カレンダーの人に出さない（過去の月はそのまま）
 const isGone = (n, m) => { const g = (S.M.退職 || {})[nk(n)]; return !!g && (m || monthOf(S.day)) > g; };
@@ -401,10 +402,10 @@ function bindPick(input, items, onPick) {
 }
 // 行先の候補：最近行った所（30日）→ 本社・休み → 全部の現場（現場一覧）
 function placeItems() {
-  const recent = [], seen = new Set();
-  for (let i = 0; i <= 30; i++) rowsOf(dayAdd(S.day, -i)).forEach(r => { const k = nk(r.行先); if (r.行先 && !seen.has(k)) { seen.add(k); recent.push({ grp: "最近行った所", v: r.行先, コード: r.コード || "" }); } });
+  const recent = [], seen = new Set(), 隠 = HX.genbaMark ? HX.genbaMark(S.印, S.sites) : () => "";
+  for (let i = 0; i <= 30; i++) rowsOf(dayAdd(S.day, -i)).forEach(r => { const k = nk(r.行先); if (r.行先 && !隠({ 名前: r.行先, コード: r.コード }) && !seen.has(k)) { seen.add(k); recent.push({ grp: "最近行った所", v: r.行先, コード: r.コード || "" }); } });
   return [...recent, ...OFFICE.filter(v => !seen.has(nk(v))).map(v => ({ grp: "本社など", v })),
-    ...S.sites.filter(x => !seen.has(nk(siteName(x)))).map(x => ({ grp: "現場", v: siteName(x), sub: [x.コード, x.元請 === "自社請け" ? "横浜市発注 " + (x.発注者 || "") : x.元請].filter(Boolean).join(" "), コード: x.コード || "" }))];
+    ...S.sites.filter(x => !seen.has(nk(siteName(x))) && !隠(x)).map(x => ({ grp: "現場", v: siteName(x), sub: [x.コード, x.元請 === "自社請け" ? "横浜市発注 " + (x.発注者 || "") : x.元請].filter(Boolean).join(" "), コード: x.コード || "" }))];
 }
 // 人の候補：この行先に前に来ていた人 → 社員・従業員。PICK.人 で 職員（社員）・作業員（従業員）に絞る
 const PICK = { 人: "", 機械: "" };   // 選ぶ欄の絞り込み（参加者＝職員／作業員、機械＝稼働表の分類）

@@ -329,6 +329,14 @@ function fillAll() {
   if (!D.現場.some(s => fillSite(JSON.parse(JSON.stringify(s))))) return;   // 埋める所が無ければ保存しない
   commit(d => d.現場.forEach(fillSite), { noUndo: true });
 }
+/* マスターの画面で 完了・削除 にした現場（2027-01-02 利用者の指示）は、現場の候補に出さない。予約・登録してある現場はそのまま */
+let GMARK = null;
+async function loadGenbaMark() {
+  const f = CFG.koteiFolder; if (DEMO || !f?.itemId || !window.HX?.genbaMark) return;
+  try { const r = await g(`/drives/${f.driveId}/items/${f.itemId}:/${["マスタ", "現場_手直し.json"].map(encodeURIComponent).join("/")}:/content`, { cache: "no-store" }); if (r.ok) { GMARK = await r.json(); syncBar(); } else if (r.status === 404) GMARK = null; }
+  catch (e) { console.warn("マスターの現場の印を読めませんでした", e); }
+}
+const gHide = () => window.HX?.genbaMark && GMARK ? HX.genbaMark(GMARK, GENBA) : () => "";
 async function loadGenba() {
   if (DEMO) { fillAll(); return; }
   try {
@@ -1943,8 +1951,9 @@ function openSite(name, done, cancel, why) {
   Object.keys(SG_F).forEach(id => { $(id).value = ""; });
   $("sgName").value = name || ""; $("sgKind").value = "現場";
   $("sgNote").textContent = why || "社内現場名は全体工程表の「社内工事名」とそろえておくと、あとでつなげられます。わからない欄は空のままで構いません。";
-  $("sgNames").innerHTML = GENBA.map(g => `<option value="${esc(g.名前)}" label="${esc(g.コード + "　" + g.元請)}">`).join("");
-  $("sgCodes").innerHTML = GENBA.map(g => `<option value="${esc(g.コード)}" label="${esc(g.名前)}">`).join("");
+  const 出す = (隠 => GENBA.filter(x => !隠(x)))(gHide());
+  $("sgNames").innerHTML = 出す.map(g => `<option value="${esc(g.名前)}" label="${esc(g.コード + "　" + g.元請)}">`).join("");
+  $("sgCodes").innerHTML = 出す.map(g => `<option value="${esc(g.コード)}" label="${esc(g.名前)}">`).join("");
   sgFill(); sgCheck();
   showDialog($("dSite"));
 }
@@ -2373,12 +2382,12 @@ function syncBar() {
   $("vPaint").value = S.paint; $("vIdle").checked = S.idle; $("vRows").value = S.rows === "site" ? "site" : "machine";
   const cats = catList().filter(c => D.機械.some(m => catOf(m) === c));
   $("vCat").innerHTML = `<option value="">分類：全部</option>` + cats.map(c => `<option ${S.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("");
-  const active = D.現場.filter(s => !s.完了);
+  const 隠 = gHide(), active = D.現場.filter(s => !s.完了 && !(s.種類 === "現場" && 隠(s)));
   const known = new Set(D.現場.map(s => gKey(s.名前)));
   $("svcList").innerHTML = [...new Set(SVC_CHOICES.concat(D.現場.filter(s => s.種類 === "整備" && s.名前 !== "整備" && !s.完了).map(s => s.名前)))].map(n => `<option value="${esc(n)}">`).join("");
   $("realList").innerHTML = active.filter(s => s.種類 === "現場").map(s => `<option value="${esc(s.名前)}">`).join("");
   $("siteList").innerHTML = `<option value="整備" label="点検・車検・クレーン検査 など（内容を選ぶ）">` + active.filter(s => s.種類 !== "整備").map(s => `<option value="${esc(s.名前)}">`).join("") +
-    GENBA.filter(g => !known.has(gKey(g.名前)) && !D.現場.some(s => s.コード && s.コード === g.コード) && (!g.工期至 || g.工期至 >= dayAdd(todayKey(), -60)))   // 終わった現場は出さない
+    GENBA.filter(g => !隠(g) && !known.has(gKey(g.名前)) && !D.現場.some(s => s.コード && s.コード === g.コード) && (!g.工期至 || g.工期至 >= dayAdd(todayKey(), -60)))   // 終わった現場は出さない
       .map(g => `<option value="${esc(g.名前)}" label="${esc(g.コード + "　" + g.元請 + "（未登録・受注台帳等）")}">`).join("");
   const from = S.from, to = rangeEnd();
   const inView = [...new Set(D.予約.filter(r => r.開始 <= to && r.終了 >= from).map(r => r.現場))];
@@ -2643,10 +2652,10 @@ async function start() {
   }
   $("loading").hidden = true;
   ready = true; showSync();
-  loadGenba(); loadKotei();
+  loadGenba(); loadGenbaMark(); loadKotei();
   setTab(S.tab);
   setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
-  setInterval(() => { if (!document.hidden) { loadPrices(); loadGenba(); } }, 5 * 60 * 1000);
+  setInterval(() => { if (!document.hidden) { loadPrices(); loadGenba(); loadGenbaMark(); } }, 5 * 60 * 1000);
   setInterval(() => { if (!document.hidden) loadKotei(); }, 2 * 60 * 1000);   // 工程表の変更を2分ごとに見る
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { pull(); checkVersion(); loadKotei(); } });
 }

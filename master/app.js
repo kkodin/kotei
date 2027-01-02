@@ -7,7 +7,7 @@
      工種・作業内容／材料 … 元の一覧は無い。ここで足したものだけ → 工種.json・材料.json
      人    … 名簿（meibo/）へ移る
    合わせ方は共通の部品（common/master.js の HX.mergeRows）。書く直前に読み直して1行分だけ入れる（ほかの人と同時に直しても消し合わない・eTag）。
-   各アプリはまだ今までのマスタを読む（段階 D で、ここで直した分を読むように切り替える）。
+   現場の完了・削除（外す）は、各アプリが現場の候補を出すときに読む（common/master.js の HX.genbaMark。2027-01-02）。ほかの直しは、まだ読まないアプリがある（段階 D）。
    この画面には本物の名前を書かない（公開の置き場に置くため）。名前はサインインしてから OneDrive から読む。 */
 "use strict";
 const $ = id => document.getElementById(id);
@@ -16,7 +16,7 @@ const DEMO = HX.demo, nk = HX.normName;
 const nowStr = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const newKey = () => "a:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const SRC = { 工程: null, 人: null, 現場一覧: null, 稼働: null, err: [] };
-const S = { kind: "genba", f: "all", q: "", me: "", fix: {}, tag: {} };
+const S = { kind: "genba", f: "live", 印: {}, q: "", me: "", fix: {}, tag: {} };
 let app = null, mst = null, kroot = null, kik = null;
 
 function toast(t, ms) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, ms || 3500); }
@@ -27,7 +27,7 @@ const T = (f, label, o) => ({ f, label, ...(o || {}) });
 const KINDS = [
   { id: "hito", name: "人", link: "meibo", note: "名簿へ" },
   {
-    id: "genba", name: "現場", file: "現場_手直し.json", unit: "件",
+    id: "genba", name: "現場", file: "現場_手直し.json", unit: "件", marks: [["完了", "終わった現場。日報などの現場の候補に出しません"], ["外す", "必要のない現場。一覧と候補から消します（「削除した」から戻せます）"]],
     key: r => r.コード ? "c:" + r.コード : nameKey(r),
     fields: [T("コード", "工事コード", { half: 1, num: 1, ph: "例：520001" }), T("名前", "略称（候補に出る名前）", { half: 1, req: 1 }), T("正式名", "正式名"),
       T("元請", "元請", { half: 1 }), T("発注者", "発注者", { half: 1 }), T("担当", "担当", { half: 1 }), T("場所", "場所", { half: 1 }),
@@ -43,7 +43,7 @@ const KINDS = [
       }
       return out;
     },
-    info: "元は 現場一覧（毎朝 NAS の受注台帳などから作る）と全体工程表の現場。ここで直した分は翌朝も残ります。"
+    info: "元は 現場一覧（毎朝 NAS の受注台帳などから作る）と全体工程表の現場。ここで直した分は翌朝も残ります。完了・削除に印を付けて「保存する」を押すと、日報などの現場の候補に出なくなります（書いてある日報・予定はそのまま）。"
   },
   {
     id: "gaichu", name: "外注", file: "外注_手直し.json", unit: "社",
@@ -140,7 +140,7 @@ async function loadAll() {
 /* ---------- 見せる ---------- */
 function renderKinds() {
   $("kinds").innerHTML = KINDS.map(k => {
-    const n = k.file ? rowsOf(k.id).filter(r => !r.外す).length : "";
+    const n = k.file ? rowsOf(k.id).filter(r => !r.外す && !r.完了).length : "";
     return `<button type="button" data-kind="${k.id}" class="${S.kind === k.id ? "on" : ""}" title="${k.link ? "人の名簿（名簿の画面へ移ります）" : esc(k.info)}">${esc(k.name)}<small>${k.link ? k.note : n}</small></button>`;
   }).join("");
 }
@@ -148,21 +148,46 @@ function shown(rows) {
   const q = nk(S.q);
   return rows.filter(r => {
     if (S.f === "out" && !r.外す) return false;
+    if (S.f === "live" && (r.外す || r.完了)) return false;
+    if (S.f === "done" && (!r.完了 || r.外す)) return false;
     if (S.f === "fix" && !(r.直した.length || r.追加)) return false;
     if (q && ![r.名前, r.コード, r.正式名, r.略称, r.ふりがな, r.別名, r.規格].some(v => nk(v).includes(q))) return false;
     return true;
   });
 }
+/* 完了・削除のチェック（現場だけ）。付けただけでは書かず、「保存する」でまとめて書く。S.印＝{ キー: { 完了, 外す } }（変えた分だけ） */
+const TABS = K => K.marks ? [["live", "使っている"], ["done", "完了"], ["out", "削除した"], ["fix", "直した・足した"], ["all", "全部"]] : [["all", "全部"], ["fix", "直した・足した"], ["out", "外した"]];
+const 印の = (r, f) => (S.印[r._k] && f in S.印[r._k]) ? S.印[r._k][f] : !!r[f];
+const 印数 = () => Object.keys(S.印).length;
+function 印変え(k, f, on) {
+  const r = rowsOf(S.kind).find(x => x._k === k); if (!r) return;
+  const m = { ...(S.印[k] || {}) }; if (on === !!r[f]) delete m[f]; else m[f] = on;
+  if (Object.keys(m).length) S.印[k] = m; else delete S.印[k];
+  印帯();
+}
+function 印帯() {
+  const n = 印数(), V = Object.values(S.印), c = (f, on) => V.filter(m => m[f] === on).length, t = [["完了にする", c("完了", true)], ["完了をやめる", c("完了", false)], ["削除する", c("外す", true)], ["削除をやめる", c("外す", false)]].filter(x => x[1]).map(x => `${x[0]} ${x[1]}件`).join("・");
+  $("marks").hidden = !n; $("marksMsg").textContent = `まだ保存していません：${t}`;
+}
+async function 印書く() {
+  const ch = S.印, K = kindOf("genba"); if (!Object.keys(ch).length || 印書く.中) return; 印書く.中 = true; $("marksOk").disabled = true;
+  try {
+    await saveRows("genba", data => { for (const [k, m] of Object.entries(ch)) { const ent = { ...(data.行[k] || {}) }; for (const [f, on] of Object.entries(m)) if (on) ent[f] = true; else delete ent[f]; if (Object.keys(ent).some(c => !["更新", "更新者"].includes(c))) data.行[k] = { ...ent, 更新: nowStr(), 更新者: S.me }; else delete data.行[k]; } });
+    if (S.印 === ch) S.印 = {}; toast(`${Object.keys(ch).length}件を保存しました。ほかのアプリは、次に開いたときから候補に出しません`, 5000);
+  } catch (e) { } finally { 印書く.中 = false; $("marksOk").disabled = false; 印帯(); render(); }
+}
+const 印捨て = () => !印数() || confirm(`完了・削除のチェック ${印数()}件を、まだ保存していません。捨ててよいですか？`);
 function render() {
   renderKinds();
+  $("tabs").innerHTML = TABS(kindOf(S.kind)).map(([f, t]) => `<button type="button" data-f="${f}" class="${S.f === f ? "on" : ""}">${t}</button>`).join(""); 印帯();
   const K = kindOf(S.kind), all = rowsOf(S.kind), rows = shown(all);
   $("bAdd").textContent = "＋ " + K.name + "を足す";
-  $("info").textContent = `${rows.length}${K.unit}を表示（外したものを除いて ${all.filter(r => !r.外す).length}${K.unit}）。行を押すと直せます。${K.info}` + (SRC.err.length ? `　読めなかったもの：${SRC.err.join("・")}` : "");
-  $("tbl").tHead.innerHTML = `<tr>${K.cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>`;
+  $("info").textContent = `${rows.length}${K.unit}を表示（${K.marks ? "使っている現場" : "外したものを除いて"} ${all.filter(r => !r.外す && !r.完了).length}${K.unit}）。行を押すと直せます。${K.info}` + (SRC.err.length ? `　読めなかったもの：${SRC.err.join("・")}` : "");
+  $("tbl").tHead.innerHTML = `<tr>${(K.marks || []).map(([f, t]) => `<th class="ck" title="${t}">${f === "外す" ? "削除" : f}</th>`).join("")}${K.cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>`;
   $("tbl").tBodies[0].innerHTML = rows.map(r => {
-    const tags = (r.追加 ? `<span class="tag add">足した</span>` : "") + (r.直した.length ? `<span class="tag fix" title="${esc(r.直した.join("・"))}">直した</span>` : "") + (r.外す ? `<span class="tag">外した</span>` : "") + (r.使わない ? `<span class="tag" title="自社機械稼働表で「使わない」にしてある">稼働表で使わない</span>` : "");
-    return `<tr data-k="${esc(r._k)}" class="${r.外す ? "out" : ""}">${K.cols.map(c => `<td class="${c[3] || ""}">${c[4] ? c[4](r) : esc(c[1](r))}${c[2] ? tags : ""}</td>`).join("")}</tr>`;
-  }).join("") || `<tr><td colspan="${K.cols.length}">${all.length ? "当てはまるものはありません" : "まだありません。「＋ " + esc(K.name) + "を足す」で足してください。"}</td></tr>`;
+    const tags = (r.追加 ? `<span class="tag add">足した</span>` : "") + (r.直した.length ? `<span class="tag fix" title="${esc(r.直した.join("・"))}">直した</span>` : "") + (r.外す ? `<span class="tag">${K.marks ? "削除した" : "外した"}</span>` : r.完了 ? `<span class="tag">完了</span>` : "") + (r.使わない ? `<span class="tag" title="自社機械稼働表で「使わない」にしてある">稼働表で使わない</span>` : "");
+    return `<tr data-k="${esc(r._k)}" class="${r.外す ? "out" : r.完了 ? "done" : ""}">${(K.marks || []).map(([f]) => `<td class="ck"><label><input type="checkbox" data-mk="${f}" aria-label="${esc(r.名前 || r.コード || "")} を${f === "外す" ? "削除" : f}"${印の(r, f) ? " checked" : ""}></label></td>`).join("")}${K.cols.map(c => `<td class="${c[3] || ""}">${c[4] ? c[4](r) : esc(c[1](r))}${c[2] ? tags : ""}</td>`).join("")}</tr>`;
+  }).join("") || `<tr><td colspan="${K.cols.length + (K.marks || []).length}">${all.length ? "当てはまるものはありません" : "まだありません。「＋ " + esc(K.name) + "を足す」で足してください。"}</td></tr>`;
 }
 
 /* ---------- フォーム（§3.5：ハンドルで動かす・ボタンはハンドルの右・外を押しても閉じない・背景を回さない） ---------- */
@@ -223,7 +248,8 @@ function edit(k) {
     ${p && p.追加 ? `<div class="src">この画面で足したものです。</div>` : ""}
     ${formHtml(K, v)}
     <label>メモ<input name="メモ" value="${esc(p && p.メモ || "")}"></label>
-    ${isNew ? "" : `<label class="chk"><input type="checkbox" name="外す" ${p.外す ? "checked" : ""}> 候補から外す（使わなくなった・間違って入ったもの。元の一覧はそのまま）</label>`}
+    ${isNew || !K.marks ? "" : `<label class="chk"><input type="checkbox" name="完了" ${印の(p, "完了") ? "checked" : ""}> 完了（終わった現場。候補に出さない）</label>`}
+    ${isNew ? "" : `<label class="chk"><input type="checkbox" name="外す" ${印の(p, "外す") ? "checked" : ""}> ${K.marks ? "削除（必要のない現場。一覧と候補から消す。元の一覧はそのまま）" : "候補から外す（使わなくなった・間違って入ったもの。元の一覧はそのまま）"}</label>`}
     ${p && p.更新 ? `<div class="src">最後に直した：${esc(p.更新)}　${esc(p.更新者 || "")}</div>` : ""}
     ${has ? `<button type="button" class="undo" id="bUndo">${p.追加 ? "足したのを取り消す（一覧から消す）" : "直したのをやめる（元のとおりに戻す）"}</button>` : ""}`;
   openDlg(isNew ? K.name + "を足す" : (p.名前 || p.コード || K.name), html, isNew ? "足す" : "直す", async () => {
@@ -240,10 +266,11 @@ function edit(k) {
     const ent = { ...((S.fix[id] && S.fix[id].行 && S.fix[id].行[nkey]) || {}) };
     for (const x of K.fields) { const s = val(x.f); if ((isNew || p.追加) ? s !== "" : s !== String(b[x.f] ?? "")) ent[x.f] = s; else delete ent[x.f]; }
     if (fd.get("外す")) ent.外す = true; else delete ent.外す;
+    if (fd.get("完了")) ent.完了 = true; else delete ent.完了;
     if (String(fd.get("メモ") || "").trim()) ent.メモ = String(fd.get("メモ")).trim(); else delete ent.メモ;
     if (isNew || p.追加) ent.追加 = true;
     const keys = Object.keys(ent).filter(c => !["更新", "更新者"].includes(c));
-    try { await saveOne(id, nkey, keys.length ? ent : null); closeDlg(false); } catch (e) { }
+    try { await saveOne(id, nkey, keys.length ? ent : null); delete S.印[nkey]; render(); closeDlg(false); } catch (e) { }
   });
   const u = $("bUndo");
   if (u) u.onclick = async () => {
@@ -253,25 +280,28 @@ function edit(k) {
 }
 // 1行分を書く：書く直前に読み直して、その行だけ入れる（ほかの人が同時に直した分を消さない）
 async function saveOne(id, k, ent) {
+  await saveRows(id, data => { if (ent) data.行[k] = { ...ent, 更新: nowStr(), 更新者: S.me }; else delete data.行[k]; });
+  toast(ent ? "保存しました（ほかの端末にも届きます）" : "元に戻しました", 4000);
+  render();
+}
+async function saveRows(id, 直) {
   const K = kindOf(id);
   for (let i = 0; i < 3; i++) {
     const cur = await mst.get(K.file);
     const data = cur ? cur.data : { 形式: K.file.replace(/\.json$/, ""), 版: 1, 説明: `マスターの画面（master/）が書く。${K.name}の${K.file.includes("手直し") ? "直した・足した・外した分" : "一覧"}`, 行: {} };
     data.行 = data.行 || {};
-    if (ent) data.行[k] = { ...ent, 更新: nowStr(), 更新者: S.me }; else delete data.行[k];
+    直(data);
     try { const r = await mst.put(K.file, data, cur ? cur.eTag : null); S.fix[id] = data; S.tag[id] = r.eTag; break; }
     catch (e) { if ((e.status === 412 || e.status === 409) && i < 2) continue; toast("保存できませんでした：" + e.message, 6000); throw e; }
   }
-  toast(ent ? "保存しました（ほかの端末にも届きます）" : "元に戻しました", 4000);
-  render();
 }
 
 /* ---------- はじめ ---------- */
 function setKind(id) {
   const K = kindOf(id); if (!K) return;
+  if (!印捨て()) return; S.印 = {};
   if (K.link) { HX.go(K.link); return; }
-  S.kind = id; S.f = "all"; S.q = ""; $("q").value = "";
-  $("tabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.f === "all"));
+  S.kind = id; S.f = TABS(K)[0][0]; S.q = ""; $("q").value = "";
   try { history.replaceState(null, "", "#" + id); } catch (e) { }
   render();
 }
@@ -289,12 +319,16 @@ async function start() {
     mst = HX.store(app, "kotei", "マスタ"); kroot = HX.store(app, "kotei"); kik = HX.store(app, "kikai");
   }
   const h = location.hash.slice(1); if (kindOf(h) && !kindOf(h).link) S.kind = h;
+  S.f = TABS(kindOf(S.kind))[0][0];
   $("app").hidden = false;
   $("kinds").onclick = e => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
-  $("tabs").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = b.dataset.f; $("tabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); render(); };
+  $("tabs").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = b.dataset.f; render(); };
+  $("marksOk").onclick = 印書く; $("marksNo").onclick = () => { S.印 = {}; render(); };
+  $("tbl").tBodies[0].addEventListener("change", e => { const c = e.target.closest("[data-mk]"); if (c) 印変え(c.closest("tr").dataset.k, c.dataset.mk, c.checked); });
+  window.addEventListener("beforeunload", e => { if (印数()) { e.preventDefault(); e.returnValue = ""; } });
   $("q").oninput = e => { S.q = e.target.value; render(); };
   $("bAdd").onclick = () => edit(null);
-  $("tbl").tBodies[0].onclick = e => { if (e.target.closest("a")) return; const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };   // 名簿へのリンクは窓を開かない
+  $("tbl").tBodies[0].onclick = e => { if (e.target.closest("a,td.ck")) return; const tr = e.target.closest("tr[data-k]"); if (tr) edit(tr.dataset.k); };   // 名簿へのリンクは窓を開かない
   render();
   try { await loadAll(); } catch (e) { toast("マスターを読めませんでした：" + e.message, 8000); }
 }

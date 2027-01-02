@@ -50,12 +50,23 @@ window.HX = window.HX || {};
       if (!r) { if (!f.追加) continue; r = { _k: k, 元: ["手で足した"], 直した: [], 追加: true }; out.set(k, r); }
       for (const c of fields) if (f[c] != null && f[c] !== (r[c] ?? "")) { r[c] = f[c]; if (!r.追加) r.直した.push(c); }
       if (f.外す) r.外す = true;
+      if (f.完了) r.完了 = true;
       if (f.メモ) r.メモ = f.メモ;
       r.更新 = f.更新; r.更新者 = f.更新者;
     }
     return [...out.values()];
   };
   HX.liveRows = rows => rows.filter(r => !r.外す);   // 候補に出してよい行
+
+  /* 現場の印（2027-01-02 利用者の指示：マスターの現場に 完了・削除 のチェック。付けた現場は、ほかのアプリの現場の候補に出さない）
+     HX.genbaMark(マスタ\現場_手直し.json の中身, 現場一覧.json の現場) → 関数。現場（コード・名前・略称・正式名）を渡すと "削除"／"完了"／"" を返す。
+     工事コードがあればコードで、無ければ名前で見る。同じ名前で印の無い現場が一覧にあれば、名前では当てない。もう書いてある日報・予定は変わらない（候補に出すときだけ使う） */
+  HX.genbaMark = function (fix, list) {
+    const C = new Map(), N = new Map(), X = new Map(), 生 = new Set(), nm = HX.normName;
+    for (const [k, f] of Object.entries((fix && fix.行) || {})) { const m = f.外す ? "削除" : f.完了 ? "完了" : ""; if (!m) continue; if (k.startsWith("c:")) C.set(k.slice(2), m); else if (k.startsWith("n:")) X.set(k.slice(2), m); if (f.名前) (k.startsWith("c:") ? N : X).set(nm(f.名前), m); }
+    for (const g of list || []) { const m = g.コード ? C.get(String(g.コード)) : X.get(nm(g.名前)); for (const n of [g.名前, g.正式名]) if (nm(n)) { if (m) N.set(nm(n), m); else { 生.add(nm(n)); if (g.コード) 生.add("c:" + g.コード); } } }
+    return x => { if (!x || !(C.size || X.size)) return ""; const c = String(x.コード || ""), ns = [x.名前, x.略称, x.正式名].map(nm).filter(Boolean); if (c && C.has(c)) return C.get(c); if (c && 生.has("c:" + c)) return ""; for (const n of ns) { if (生.has(n)) continue; if (X.has(n)) return X.get(n); if (!c && N.has(n)) return N.get(n); } return ""; };
+  };
 
   /* 業者（外注）の一覧（2026-12-04 ユーザー：配置表の外注業者＋手で足す。マスター画面の「外注」タブと同じ合わせ方）
      HX.gaichu(工程データ\マスタ.json, マスタ\人.json, マスタ\外注_手直し.json) → [{ 名前, 略称, ふりがな, 職種, 別名, 元, 人数, _k, 外す … }] */

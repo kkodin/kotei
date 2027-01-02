@@ -26,6 +26,7 @@ function detailSites() {
   const f = UI.siteFilters || {};
   if (f.gen) { const g = DB.元請.find(x => x.id === f.gen); if (g) f.gen = genName(g); }   // 前の版はボタンに元請の id を覚えていた → 見せる名前に
   return realSites().filter(s => {
+    if (s.id !== UI.site && genbaMarkOf(s)) return false;   // マスターで完了・削除にした現場は出さない（今開いている現場は残す）
     const m = detailMeta(s);
     return (!f.query || [s.名前, s.略称, s.コード].some(v => nk(v).includes(nk(f.query)))) &&
       (!f.period || (m.period || "未設定") === f.period) &&
